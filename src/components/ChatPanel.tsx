@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -121,6 +122,14 @@ const stripSystemReminders = (text: string): string => {
   // Remove any <system-reminder>...</system-reminder> blocks (including newlines)
   try {
     return text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "");
+  } catch {
+    return text;
+  }
+};
+const stripIdeSelection = (text: string): string => {
+  // Remove any <ide_selection>...</ide_selection> blocks (including newlines)
+  try {
+    return text.replace(/<ide_selection>[\s\S]*?<\/ide_selection>/g, "");
   } catch {
     return text;
   }
@@ -279,9 +288,11 @@ export const ChatPanel = ({
 
           switch (item.type) {
             case "text":
-              if (item.text?.trim()) {
-                textParts.push(item.text);
+              const text = stripIdeSelection(item.text?.trim());
+              if (text) {
+                textParts.push(text);
               }
+              console.log(text);
               break;
             case "tool_use":
               toolCalls.push({
@@ -386,7 +397,7 @@ export const ChatPanel = ({
         {message.role === "user" && message.content && (
           <div className="bg-muted/50 rounded-lg p-4 max-w-3xl">
             <div className="text-sm text-foreground prose prose-sm max-w-none dark:prose-invert">
-              <ReactMarkdown>{message.content}</ReactMarkdown>
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
             </div>
           </div>
         )}
@@ -394,7 +405,9 @@ export const ChatPanel = ({
         {message.role === "assistant" && message.content && (
           <div className="flex gap-3 max-w-3xl">
             <div className="flex-shrink-0 w-2 h-2 rounded-full bg-primary mt-2" />
-            <p className="text-sm text-foreground pt-0.5 whitespace-pre-wrap">{message.content}</p>
+            <div className="text-sm text-foreground pt-0.5 prose prose-sm max-w-none dark:prose-invert">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+            </div>
           </div>
         )}
 

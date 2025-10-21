@@ -41,8 +41,13 @@ export interface TextContent {
   text: string;
   type: "text";
 }
+export interface ThinkingContent {
+  signature: string;
+  thinking: string;
+  type: "text";
+}
 
-export type MessageContent = string | Array<TextContent | ToolUseContent | ToolResultContent>;
+export type MessageContent = string | Array<TextContent | ToolUseContent | ToolResultContent | ThinkingContent>;
 
 export interface Message {
   type: "user" | "assistant" | "error" | "system" | "file-history-snapshot" | "summary";
