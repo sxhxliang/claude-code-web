@@ -106,10 +106,10 @@ export const Sidebar = ({
               ))}
           </SelectContent>
         </Select>
-        <Button variant="outline" className="gap-2 font-normal">
+        {/* <Button variant="outline" className="gap-2 font-normal">
           <Cloud className="h-4 w-4" />
           <span className="text-sm">Cloud</span>
-        </Button>
+        </Button> */}
       </div>
       {selectedProject && (
         <p className="mt-2 text-xs text-muted-foreground">
@@ -152,7 +152,7 @@ export const Sidebar = ({
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-1">
-                      <h3 className="text-sm font-medium text-foreground flex-1 line-clamp-2">
+                      <h3 className="text-sm font-medium text-foreground flex-1 line-clamp-1 min-w-0 break-words">
                         {session.title}
                       </h3>
                       {isActive && (

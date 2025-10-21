@@ -129,6 +129,10 @@ const getToolInputPreview = (toolCall: ToolCallData): string => {
     const p = inputObj?.pattern;
     if (typeof p === "string" && p) return p;
   }
+  if (name === "task") {
+    const p = inputObj?.description;
+    if (typeof p === "string" && p) return p;
+  }
 
   // Fallbacks
   if (typeof toolCall.input === "string") return toolCall.input;
@@ -147,10 +151,26 @@ const stripSystemReminders = (text: string): string => {
     return text;
   }
 };
-const stripIdeSelection = (text: string): string => {
+const stripUserText = (text: string): string => {
   // Remove any <ide_selection>...</ide_selection> blocks (including newlines)
+  console.log("stripUserText:\n", text);
+  text = stripCommand(text.trim());
+  console.log("stripUserText after stripCommand:", text);
   try {
     return text.replace(/<ide_selection>[\s\S]*?<\/ide_selection>/g, "");
+  } catch {
+    return text;
+  }
+};
+const stripCommand = (text: string): string => {
+  // Remove any <command-name>...</command-name> blocks (including newlines)
+  // Remove any <local-command-stdout></local-command-stdout>.
+  try {
+    return text.replace(/<command-name>[\s\S]*?<\/command-name>/g, "")
+              .replace(/<command-message>[\s\S]*?<\/command-message>/g, "")
+              .replace(/<command-args>[\s\S]*?<\/command-args>/g, "")
+              .replace(/<local-command-stdout>[\s\S]*?<\/local-command-stdout>/g, "")
+              .trim();
   } catch {
     return text;
   }
@@ -199,9 +219,9 @@ const ToolCallDisplay = ({ toolCall, toolResponse }: { toolCall: ToolCallData; t
 
   if (!toolResponse) {
     return (
-      <div className="flex gap-3 max-w-3xl">
+      <div className="flex gap-2 md:gap-3 w-full">
         <div className="flex-shrink-0 w-2 h-2 rounded-full bg-primary mt-2" />
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 text-sm text-foreground">
             <span className="font-medium">{toolCall.name}</span>
             <span className="text-muted-foreground font-mono text-xs truncate">{getToolInputPreview(toolCall)}</span>
@@ -215,42 +235,47 @@ const ToolCallDisplay = ({ toolCall, toolResponse }: { toolCall: ToolCallData; t
   }
 
   return (
-    <div className="flex gap-3 max-w-3xl">
+    <div className="flex gap-2 md:gap-3 w-full">
       <div className="flex-shrink-0 w-2 h-2 rounded-full bg-primary mt-2" />
-      <div className="flex-1">
+      <div className="flex-1 min-w-0">
         <Collapsible open={isExpanded} onOpenChange={setIsExpanded}>
           <CollapsibleTrigger asChild>
-            <button className="flex items-center gap-2 text-sm hover:text-muted-foreground transition-colors group">
+            <button className="flex items-center gap-2 text-sm hover:text-muted-foreground transition-colors group w-full">
               <span className="font-medium text-foreground">{toolCall.name}</span>
-              <span className="text-muted-foreground font-mono text-xs truncate w-full">
+              <span className="text-muted-foreground font-mono text-xs truncate flex-1 min-w-0 text-left">
                 {toolCall.name !== "TodoWrite" ? (
                   getToolInputPreview(toolCall)
                 ) : null}
               </span>
-              <ChevronDown className={`h-4 w-4 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+              <ChevronDown className={`h-4 w-4 flex-shrink-0 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
             </button>
           </CollapsibleTrigger>
           {toolCall.name === "TodoWrite" ? (
             ToolCallDisplayTodoWrite(toolCall)
           ) : null}
           <CollapsibleContent className="mt-3">
-            <div className="bg-muted/30 rounded-lg border border-border overflow-hidden max-w-5xl">
+            <div className="bg-muted/30 rounded-lg border border-border overflow-hidden w-full">
               {hasMultilineResponse ? (
-                <div>
-                  <div className="relative">
-                    <SyntaxHighlighter
-                      language="typescript"
-                      style={vscDarkPlus}
-                      customStyle={{
-                        margin: 0,
-                        borderRadius: 0,
-                        maxHeight: isCodeExpanded ? "none" : "200px",
-                        overflow: isCodeExpanded ? "auto" : "hidden",
-                      }}
-                      wrapLongLines
-                    >
-                      {displayResponse}
-                    </SyntaxHighlighter>
+                <div className="w-full">
+                  <div className="relative w-full overflow-hidden">
+                    <div className="w-full overflow-x-auto">
+                      <SyntaxHighlighter
+                        language="typescript"
+                        style={vscDarkPlus}
+                        customStyle={{
+                          margin: 0,
+                          borderRadius: 0,
+                          maxHeight: isCodeExpanded ? "none" : "200px",
+                          overflow: isCodeExpanded ? "auto" : "hidden",
+                          width: "100%",
+                          fontSize: "0.875rem",
+                        }}
+                        wrapLongLines={false}
+                        PreTag="div"
+                      >
+                        {displayResponse}
+                      </SyntaxHighlighter>
+                    </div>
                     {!isCodeExpanded && (
                       <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-[#1e1e1e] to-transparent pointer-events-none" />
                     )}
@@ -277,7 +302,7 @@ const ToolCallDisplay = ({ toolCall, toolResponse }: { toolCall: ToolCallData; t
                   )}
                 </div>
               ) : (
-                <div className="p-3 text-sm text-foreground font-mono whitespace-pre-wrap break-words">
+                <div className="p-3 text-sm text-foreground font-mono whitespace-pre-wrap break-words w-full overflow-x-auto">
                   {displayResponse}
                 </div>
               )}
@@ -347,7 +372,8 @@ export const ChatPanel = ({
 
           switch (item.type) {
             case "text":
-              const text = stripIdeSelection(item.text?.trim());
+              const text = stripUserText(item.text?.trim());
+              
               if (text) {
                 textParts.push(text);
               }
@@ -451,19 +477,31 @@ export const ChatPanel = ({
     }
 
     return displayMessages.map((message) => (
-      <div key={message.id} className="space-y-3">
-        {message.role === "user" && message.content && (
-          <div className="bg-muted/50 rounded-lg p-4 max-w-3xl">
-            <div className="text-sm text-foreground prose prose-sm max-w-none dark:prose-invert max-w-5xl">
+      <div key={message.id} className="space-y-3 w-full max-w-full">
+        {message.role === "user" && stripUserText(message.content) && (
+          <div className="bg-muted/50 rounded-lg p-3 md:p-4 w-full max-w-4xl overflow-hidden">
+            <div className="text-sm text-foreground prose prose-sm max-w-none dark:prose-invert
+              [&>*]:max-w-full [&>*]:overflow-x-auto
+              [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:break-all
+              [&_code]:max-w-full [&_code]:break-all [&_code]:whitespace-pre-wrap
+              [&_p]:break-words [&_p]:max-w-full [&_p]:overflow-wrap-anywhere
+              [&>ul]:max-w-full [&>ol]:max-w-full
+              overflow-x-auto">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
             </div>
           </div>
         )}
 
         {message.role === "assistant" && message.content && (
-          <div className="flex gap-3 max-w-3xl">
+          <div className="flex gap-2 md:gap-3 w-full max-w-4xl">
             <div className="flex-shrink-0 w-2 h-2 rounded-full bg-primary mt-2" />
-            <div className="text-sm text-foreground pt-0.5 prose prose-sm max-w-none dark:prose-invert max-w-5xl">
+            <div className="flex-1 min-w-0 text-sm text-foreground pt-0.5 prose prose-sm max-w-none dark:prose-invert
+              [&>*]:max-w-full [&>*]:overflow-x-auto
+              [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:break-all
+              [&_code]:max-w-full [&_code]:break-all [&_code]:whitespace-pre-wrap
+              [&_p]:break-words [&_p]:max-w-full [&_p]:overflow-wrap-anywhere
+              [&>ul]:max-w-full [&>ol]:max-w-full
+              overflow-x-auto">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
             </div>
           </div>
@@ -477,26 +515,28 @@ export const ChatPanel = ({
   };
 
   return (
-    <main className="flex-1 h-full flex flex-col bg-background">
+    <main className="flex-1 h-full flex flex-col bg-background min-w-0">
       {/* Header */}
-      <div className="p-6 border-b border-border">
+      <div className="p-4 md:p-6 border-b border-border flex-shrink-0">
         {sessionTitle ? (
-          <button className="flex items-center gap-2 text-lg font-medium text-foreground hover:text-muted-foreground transition-colors">
-            {sessionTitle}
-            <ChevronDown className="h-5 w-5" />
+          <button className="flex items-center gap-2 text-base md:text-lg font-medium text-foreground hover:text-muted-foreground transition-colors w-full">
+            <span className="truncate flex-1 min-w-0 text-left">{sessionTitle}</span>
+            <ChevronDown className="h-4 w-4 md:h-5 md:w-5 flex-shrink-0" />
           </button>
         ) : (
-          <span className="text-lg font-medium text-muted-foreground">尚未选择会话</span>
+          <span className="text-base md:text-lg font-medium text-muted-foreground">尚未选择会话</span>
         )}
-        {projectName && <p className="mt-1 text-xs text-muted-foreground">{projectName}</p>}
+        {projectName && <p className="mt-1 text-xs text-muted-foreground truncate">{projectName}</p>}
       </div>
 
       {/* Chat Messages */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-6">{renderMessages()}</div>
+      <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4 md:space-y-6 min-h-0">
+        {renderMessages()}
+      </div>
 
       {/* Input */}
-      <div className="p-6 border-t border-border">
-        <form className="relative max-w-3xl" onSubmit={handleReplySubmit}>
+      <div className="p-4 md:p-6 border-t border-border flex-shrink-0">
+        <form className="relative w-full max-w-4xl mx-auto" onSubmit={handleReplySubmit}>
           <input
             type="text"
             placeholder={inputDisabled ? "选择会话后即可继续对话…" : "Reply to Claude..."}
