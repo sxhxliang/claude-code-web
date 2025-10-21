@@ -1,21 +1,17 @@
 import { useState, useEffect, useRef } from "react";
 import { Message } from "@/types/session";
-import { StreamingSessionService } from "@/services/streamingSession";
-import { RealTimeStreamingService } from "@/services/realTimeStreaming";
+import { StreamingService } from "@/services/streaming";
 
 export const useStreamingControls = (backendSessionId?: string) => {
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamedMessages, setStreamedMessages] = useState<Message[]>([]);
-  const streamingServiceRef = useRef<StreamingSessionService | null>(null);
-  const realTimeServiceRef = useRef<RealTimeStreamingService | null>(null);
+  const streamingServiceRef = useRef<StreamingService | null>(null);
 
-  // Initialize streaming services
+  // Initialize streaming service
   useEffect(() => {
-    streamingServiceRef.current = new StreamingSessionService();
-    realTimeServiceRef.current = new RealTimeStreamingService();
+    streamingServiceRef.current = new StreamingService();
     return () => {
       streamingServiceRef.current?.stop();
-      realTimeServiceRef.current?.stop();
     };
   }, []);
 
@@ -24,61 +20,45 @@ export const useStreamingControls = (backendSessionId?: string) => {
     onError?: (error: Error) => void,
     interval: number = 800
   ) => {
+    if (!streamingServiceRef.current) return;
+
     setStreamedMessages([]);
     setIsStreaming(true);
 
-    // Use real-time service if backendSessionId is provided
-    if (backendSessionId && realTimeServiceRef.current) {
-      realTimeServiceRef.current.start(
-        backendSessionId,
-        (message: Message) => {
-          setStreamedMessages((prev) => [...prev, message]);
-        },
-        () => {
-          setIsStreaming(false);
-          onComplete?.();
-        },
-        (error: Error) => {
-          setIsStreaming(false);
-          onError?.(error);
-        },
-        0 // Start from beginning
-      );
-    } else if (streamingServiceRef.current) {
-      // Fall back to mock service
-      streamingServiceRef.current.start(
-        (message: Message) => {
-          setStreamedMessages((prev) => [...prev, message]);
-        },
-        () => {
-          setIsStreaming(false);
-          onComplete?.();
-        },
-        (error: Error) => {
-          setIsStreaming(false);
-          onError?.(error);
-        },
-        interval
-      );
-    }
+    // Use session streaming if backendSessionId is provided, otherwise use mock
+    const config = backendSessionId
+      ? { mode: "session" as const, sessionId: backendSessionId, fromLine: 0 }
+      : { mode: "mock" as const, interval };
+
+    void streamingServiceRef.current.start(config, {
+      onMessage: (message: Message) => {
+        setStreamedMessages((prev) => [...prev, message]);
+      },
+      onComplete: () => {
+        setIsStreaming(false);
+        onComplete?.();
+      },
+      onError: (error: Error) => {
+        setIsStreaming(false);
+        onError?.(error);
+      },
+    });
   };
 
   const handleStopStreaming = (onStop?: () => void) => {
     streamingServiceRef.current?.stop();
-    realTimeServiceRef.current?.stop();
     setIsStreaming(false);
     onStop?.();
   };
 
   const handleResetStreaming = () => {
     streamingServiceRef.current?.reset();
-    realTimeServiceRef.current?.reset();
     setStreamedMessages([]);
     setIsStreaming(false);
   };
 
   const getTotalMessages = () => {
-    return streamingServiceRef.current?.getTotalMessages() || streamedMessages.length;
+    return streamedMessages.length;
   };
 
   return {

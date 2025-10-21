@@ -4,7 +4,7 @@ import { Sidebar, type SidebarSession } from "@/components/Sidebar";
 import { ChatPanel } from "@/components/ChatPanel";
 import { fetchWorkingDirectories } from "@/services/workingDirectories";
 import { fetchSessions, fetchSessionData } from "@/services/sessions";
-import { createExecutionSession } from "@/services/sessionExecution";
+import { StreamingService } from "@/services/streaming";
 import type { ApiSession } from "@/types/session";
 import { formatRelativeTime } from "@/utils/date";
 
@@ -147,32 +147,41 @@ const Index = () => {
     (prompt: string, projectPath: string) => {
       setIsCreatingSession(true);
 
-      void createExecutionSession(
-        {
-          prompt,
-          project_path: projectPath,
-          executor: "claude",
-        },
-        (event) => {
-          console.log("Received SSE event:", event);
-          if (event.type === "output" && event.content_json.type=="system" && event.content_json.subtype==="init") {
-            pendingSessionIdRef.current = event.content_json.session_id;
-            setSelectedProjectPath(event.content_json.cwd);
-            setSelectedSessionId(event.content_json.session_id);
-            void refetchSessions();
-          } else if (event.type === "completion") {
-            void refetchSessions();
-            void refetchSessionData();
+      const streamingService = new StreamingService();
+
+      void streamingService
+        .start(
+          {
+            mode: "execution",
+            request: {
+              prompt,
+              project_path: projectPath,
+              executor: "claude",
+            },
+          },
+          {
+            onEvent: (event) => {
+              console.log("Received SSE event:", event);
+              if (event.type === "output" && event.content_json?.type === "system" && event.content_json?.subtype === "init") {
+                pendingSessionIdRef.current = event.content_json.session_id;
+                setSelectedProjectPath(event.content_json.cwd);
+                setSelectedSessionId(event.content_json.session_id);
+                void refetchSessions();
+              } else if (event.type === "completion") {
+                void refetchSessions();
+                void refetchSessionData();
+              }
+            },
+            onError: (error) => {
+              console.error("Execution session stream error:", error);
+            },
+            onComplete: () => {
+              setIsCreatingSession(false);
+            },
           }
-        },
-        (error) => {
-          console.error("Execution session stream error:", error);
-        }
-      )
+        )
         .catch((error) => {
           console.error("Failed to create execution session:", error);
-        })
-        .finally(() => {
           setIsCreatingSession(false);
         });
     },
