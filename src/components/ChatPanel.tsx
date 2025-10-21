@@ -11,7 +11,7 @@ import type { Message } from "@/types/session";
 interface ToolCallData {
   id: string;
   name: string;
-  input: string;
+  input: Record<string, unknown> | string;
 }
 
 interface DisplayMessage {
@@ -72,11 +72,65 @@ const normalizeToolResult = (content: unknown): string => {
   return String(content);
 };
 
+// Get a concise preview of the tool input based on tool name
+const getToolInputPreview = (toolCall: ToolCallData): string => {
+  const name = (toolCall.name || "").toLowerCase();
+
+  // Normalize input to object when possible
+  let input: unknown = toolCall.input;
+  if (typeof input === "string") {
+    try {
+      input = JSON.parse(input);
+    } catch {
+      // keep as string if not JSON
+    }
+  }
+
+  const inputObj = (input && typeof input === "object") ? (input as Record<string, unknown>) : undefined;
+
+  if (name === "read" || name === "edit" || name === "write") {
+    const p = inputObj?.file_path ?? (inputObj as any)?.path;
+    if (typeof p === "string" && p) return p;
+  }
+
+  if (name === "grep") {
+    const p = inputObj?.path ?? (inputObj as any)?.file_path;
+    if (typeof p === "string" && p) return p;
+  }
+
+  if (name === "bash") {
+    const p = inputObj?.command;
+    if (typeof p === "string" && p) return p;
+  }
+
+  if (name === "glob") {
+    const p = inputObj?.pattern;
+    if (typeof p === "string" && p) return p;
+  }
+
+  // Fallbacks
+  if (typeof toolCall.input === "string") return toolCall.input;
+  try {
+    return JSON.stringify(toolCall.input);
+  } catch {
+    return String(toolCall.input ?? "");
+  }
+};
+
+const stripSystemReminders = (text: string): string => {
+  // Remove any <system-reminder>...</system-reminder> blocks (including newlines)
+  try {
+    return text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "");
+  } catch {
+    return text;
+  }
+};
+
 const ToolCallDisplay = ({ toolCall, toolResponse }: { toolCall: ToolCallData; toolResponse?: string }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isCodeExpanded, setIsCodeExpanded] = useState(false);
 
-  const displayResponse = toolResponse ?? "";
+  const displayResponse = stripSystemReminders(toolResponse ?? "");
   const hasMultilineResponse = displayResponse.includes("\n");
 
   if (!toolResponse) {
@@ -86,7 +140,7 @@ const ToolCallDisplay = ({ toolCall, toolResponse }: { toolCall: ToolCallData; t
         <div className="flex-1">
           <div className="flex items-center gap-2 text-sm text-foreground">
             <span className="font-medium">{toolCall.name}</span>
-            <span className="text-muted-foreground font-mono text-xs truncate">{toolCall.input}</span>
+            <span className="text-muted-foreground font-mono text-xs truncate">{getToolInputPreview(toolCall)}</span>
           </div>
           <div className="mt-2 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
             等待工具返回结果…
@@ -105,7 +159,7 @@ const ToolCallDisplay = ({ toolCall, toolResponse }: { toolCall: ToolCallData; t
             <button className="flex items-center gap-2 text-sm hover:text-muted-foreground transition-colors group">
               <span className="font-medium text-foreground">{toolCall.name}</span>
               <span className="text-muted-foreground font-mono text-xs truncate max-w-[200px]">
-                {toolCall.input}
+                ({getToolInputPreview(toolCall)})
               </span>
               <ChevronDown className={`h-4 w-4 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
             </button>
@@ -233,7 +287,7 @@ export const ChatPanel = ({
               toolCalls.push({
                 id: item.id,
                 name: item.name,
-                input: JSON.stringify(item.input, null, 2),
+                input: item.input,
               });
               break;
             case "tool_result":
