@@ -1,47 +1,10 @@
 import { ApiSession, ApiSessionsResponse, SessionData, ApiSessionHistoryResponse } from "@/types/session";
-import { Task, mockTasks } from "@/data/mock/tasks";
 import mockSessionData from "@/data/mock/b7721e43-5a5f-4d89-bd0d-285b3f84cacf.json";
-import { formatRelativeTime } from "@/utils/date";
-
-// Transform API session data to Task format
-const transformSessionToTask = (session: ApiSession): Task => {
-  // Extract repository name from project_path (e.g., "/Users/me/project" -> "project")
-  const repository = session.project_path.split('/').filter(Boolean).pop() || session.project_id;
-
-  // Format date using relative time
-  const date = formatRelativeTime(session.created_at);
-
-  // Determine status based on session status
-  let status: Task["status"];
-  if (session.status === "ongoing") {
-    status = "open";
-  } else if (session.status === "completed") {
-    status = "merged";
-  } else {
-    status = "warning";
-  }
-
-  // Use first_message as title, fallback to session ID
-  const title = session.first_message || `Session ${session.id.slice(0, 8)}`;
-
-  return {
-    id: session.id,
-    title: title,
-    date: date,
-    repository: repository,
-    branch: "", // API doesn't provide branch info
-    status: status,
-  };
-};
 
 export interface FetchSessionsOptions {
   limit?: number;
   offset?: number;
-}
-
-export interface FetchSessionsResult {
-  tasks: Task[];
-  hasMore: boolean;
+  projectPath?: string;
 }
 
 /**
@@ -49,17 +12,20 @@ export interface FetchSessionsResult {
  * Falls back to mock data if the API is unavailable
  *
  * @param options - Pagination options (limit, offset)
- * @returns Object containing tasks array and hasMore flag
+ * @returns Array of ApiSession objects
  */
 export const fetchSessions = async (
   options: FetchSessionsOptions = {}
-): Promise<FetchSessionsResult> => {
-  const { limit = 20, offset = 0 } = options;
+): Promise<ApiSession[]> => {
+  const { limit = 20, offset = 0, projectPath } = options;
 
   try {
     const url = new URL("http://localhost:8521/claude/sessions");
     url.searchParams.set("limit", String(limit));
     url.searchParams.set("offset", String(offset));
+    if (projectPath) {
+      url.searchParams.set("projectPath", projectPath);
+    }
 
     const response = await fetch(url.toString());
 
@@ -68,29 +34,31 @@ export const fetchSessions = async (
     }
 
     const data: ApiSessionsResponse = await response.json();
-    const transformedTasks = data.sessions.map(transformSessionToTask);
-
-    // If we got fewer items than requested, there's no more data
-    const hasMore = transformedTasks.length === limit;
-
-    return {
-      tasks: transformedTasks,
-      hasMore,
-    };
+    return data.sessions;
   } catch (error) {
     console.error("Failed to fetch sessions:", error);
     console.warn("Using mock data as fallback for debugging");
 
     // Use mock data as fallback when API is unavailable
-    // Simulate pagination with mock data
-    const start = offset;
-    const end = offset + limit;
-    const paginatedMockTasks = mockTasks.slice(start, end);
+    const mockTasks = (await import("@/data/mock/tasks")).mockTasks;
 
-    return {
-      tasks: paginatedMockTasks,
-      hasMore: end < mockTasks.length,
-    };
+    return mockTasks
+      .slice(offset, offset + limit)
+      .map((task) => {
+        const nowSeconds = Math.floor(Date.now() / 1000);
+        return {
+          id: task.id,
+          project_id: task.repository.replace("/", "-"),
+          project_path: `/${task.repository}`,
+          todo_data: null,
+          created_at: nowSeconds,
+          first_message: task.title,
+          message_timestamp: new Date().toISOString(),
+          message_count: 0,
+          status: task.status === "merged" ? "completed" : task.status === "warning" ? "pending" : "ongoing",
+          total_duration: null,
+        } satisfies ApiSession;
+      });
   }
 };
 

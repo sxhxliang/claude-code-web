@@ -1,184 +1,139 @@
-import { useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import type { Message } from "@/types/session";
 
-interface ToolCall {
+interface ToolCallData {
   id: string;
-  type: string;
-  function: {
-    name: string;
-    arguments: string;
-  };
+  name: string;
+  input: string;
 }
 
-interface Message {
-  role: "user" | "assistant" | "tool";
-  content: string;
-  tool_calls?: ToolCall[];
-  tool_call_id?: string;
+interface DisplayMessage {
+  id: string;
+  role: "user" | "assistant";
+  content?: string;
+  toolCalls?: ToolCallData[];
 }
 
-// Sample messages following the JSONL structure
-const sampleMessages: Message[] = [
-  {
-    role: "user",
-    content: "round subscription discounts down to nearest dollar",
-  },
-  {
-    role: "assistant",
-    content: "I'll get right on that!",
-  },
-  {
-    role: "assistant",
-    content: "",
-    tool_calls: [
-      {
-        id: "toolu_01QF9zxouoZD1riZ2crvgAEQ",
-        type: "function",
-        function: {
-          name: "Grep",
-          arguments: '{"pattern":"discount"}',
-        },
-      },
-    ],
-  },
-  {
-    role: "tool",
-    content: "Found in pricing_utils.ts:\nconst calculateDiscount = (price: number) => {\n  return price * 0.15; // 15% discount\n};",
-    tool_call_id: "toolu_01QF9zxouoZD1riZ2crvgAEQ",
-  },
-  {
-    role: "assistant",
-    content: "",
-    tool_calls: [
-      {
-        id: "toolu_01BQA3yeK5FnAwKrnWybZRLG",
-        type: "function",
-        function: {
-          name: "Read",
-          arguments: '{"file_path":"pricing_utils.ts"}',
-        },
-      },
-    ],
-  },
-  {
-    role: "tool",
-    content: "export const calculateDiscount = (price: number): number => {\n  const discount = price * 0.15;\n  return discount; // Need to round to nearest dollar\n};\n\nexport const applySubscriptionDiscount = (basePrice: number) => {\n  const discountAmount = calculateDiscount(basePrice);\n  return basePrice - discountAmount;\n};",
-    tool_call_id: "toolu_01BQA3yeK5FnAwKrnWybZRLG",
-  },
-  {
-    role: "assistant",
-    content: "I've found the logic for computing subscription discounts. Let me make that change.",
-  },
-  {
-    role: "assistant",
-    content: "",
-    tool_calls: [
-      {
-        id: "toolu_01Edit123",
-        type: "function",
-        function: {
-          name: "Edit",
-          arguments: '{"file_path":"pricing_utils.ts","changes":"Round discount to nearest dollar"}',
-        },
-      },
-    ],
-  },
-  {
-    role: "tool",
-    content: "export const calculateDiscount = (price: number): number => {\n  const discount = price * 0.15;\n  return Math.round(discount); // Rounded to nearest dollar\n};\n\nexport const applySubscriptionDiscount = (basePrice: number) => {\n  const discountAmount = calculateDiscount(basePrice);\n  return basePrice - discountAmount;\n};",
-    tool_call_id: "toolu_01Edit123",
-  },
-  {
-    role: "user",
-    content: "don't forget to **write tests**",
-  },
-  {
-    role: "assistant",
-    content: "Good idea! Let me see if there are any existing tests",
-  },
-  {
-    role: "assistant",
-    content: "",
-    tool_calls: [
-      {
-        id: "toolu_01Test456",
-        type: "function",
-        function: {
-          name: "Grep",
-          arguments: '{"pattern":"test"}',
-        },
-      },
-    ],
-  },
-  {
-    role: "tool",
-    content: "Found test files:\n- src/tests/pricing.test.ts\n- src/tests/utils.test.ts",
-    tool_call_id: "toolu_01Test456",
-  },
-];
+interface ChatPanelProps {
+  sessionTitle?: string;
+  projectName?: string;
+  messages?: Message[];
+  isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  onSendMessage?: (message: string) => Promise<void> | void;
+  isSending?: boolean;
+  isSendDisabled?: boolean;
+}
 
-const ToolCallDisplay = ({ toolCall, toolResponse }: { toolCall: ToolCall; toolResponse?: Message }) => {
+const normalizeToolResult = (content: unknown): string => {
+  if (typeof content === "string") {
+    return content;
+  }
+
+  if (Array.isArray(content)) {
+    return content
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object" && "text" in item && typeof item.text === "string") {
+          return item.text;
+        }
+        try {
+          return JSON.stringify(item);
+        } catch {
+          return String(item);
+        }
+      })
+      .join("\n");
+  }
+
+  if (content && typeof content === "object") {
+    if ("text" in content && typeof (content as { text?: string }).text === "string") {
+      return (content as { text: string }).text;
+    }
+    try {
+      return JSON.stringify(content, null, 2);
+    } catch {
+      return String(content);
+    }
+  }
+
+  if (content === null || content === undefined) {
+    return "";
+  }
+
+  return String(content);
+};
+
+const ToolCallDisplay = ({ toolCall, toolResponse }: { toolCall: ToolCallData; toolResponse?: string }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isCodeExpanded, setIsCodeExpanded] = useState(false);
 
-  const parseArguments = (args: string) => {
-    try {
-      const parsed = JSON.parse(args);
-      return Object.entries(parsed)
-        .map(([key, value]) => `${key}: ${value}`)
-        .join(", ");
-    } catch {
-      return args;
-    }
-  };
+  const displayResponse = toolResponse ?? "";
+  const hasMultilineResponse = displayResponse.includes("\n");
 
-  const hasCode = toolResponse?.content && toolResponse.content.includes("\n");
+  if (!toolResponse) {
+    return (
+      <div className="flex gap-3 max-w-3xl">
+        <div className="flex-shrink-0 w-2 h-2 rounded-full bg-primary mt-2" />
+        <div className="flex-1">
+          <div className="flex items-center gap-2 text-sm text-foreground">
+            <span className="font-medium">{toolCall.name}</span>
+            <span className="text-muted-foreground font-mono text-xs truncate">{toolCall.input}</span>
+          </div>
+          <div className="mt-2 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+            等待工具返回结果…
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex gap-3 max-w-3xl">
-      <div className="flex-shrink-0 w-2 h-2 rounded-full bg-primary mt-2"></div>
+      <div className="flex-shrink-0 w-2 h-2 rounded-full bg-primary mt-2" />
       <div className="flex-1">
         <Collapsible open={isExpanded} onOpenChange={setIsExpanded}>
           <CollapsibleTrigger asChild>
             <button className="flex items-center gap-2 text-sm hover:text-muted-foreground transition-colors group">
-              <span className="font-medium text-foreground">{toolCall.function.name}</span>
-              <span className="text-muted-foreground font-mono text-xs">
-                {parseArguments(toolCall.function.arguments)}
+              <span className="font-medium text-foreground">{toolCall.name}</span>
+              <span className="text-muted-foreground font-mono text-xs truncate max-w-[200px]">
+                {toolCall.input}
               </span>
-              {toolResponse && (
-                <ChevronDown className={`h-4 w-4 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
-              )}
+              <ChevronDown className={`h-4 w-4 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
             </button>
           </CollapsibleTrigger>
-          
-          {toolResponse && (
-            <CollapsibleContent className="mt-3">
-              <div className="bg-muted/30 rounded-lg border border-border overflow-hidden">
-                {hasCode ? (
-                  <div>
-                    <div className="relative">
-                      <SyntaxHighlighter
-                        language="typescript"
-                        style={vscDarkPlus}
-                        customStyle={{
-                          margin: 0,
-                          borderRadius: 0,
-                          maxHeight: isCodeExpanded ? "none" : "200px",
-                          overflow: isCodeExpanded ? "auto" : "hidden",
-                        }}
-                        wrapLongLines
-                      >
-                        {toolResponse.content}
-                      </SyntaxHighlighter>
-                      {!isCodeExpanded && (
-                        <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-[#1e1e1e] to-transparent pointer-events-none" />
-                      )}
-                    </div>
+
+          <CollapsibleContent className="mt-3">
+            <div className="bg-muted/30 rounded-lg border border-border overflow-hidden">
+              {hasMultilineResponse ? (
+                <div>
+                  <div className="relative">
+                    <SyntaxHighlighter
+                      language="typescript"
+                      style={vscDarkPlus}
+                      customStyle={{
+                        margin: 0,
+                        borderRadius: 0,
+                        maxHeight: isCodeExpanded ? "none" : "200px",
+                        overflow: isCodeExpanded ? "auto" : "hidden",
+                      }}
+                      wrapLongLines
+                    >
+                      {displayResponse}
+                    </SyntaxHighlighter>
+                    {!isCodeExpanded && (
+                      <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-[#1e1e1e] to-transparent pointer-events-none" />
+                    )}
+                  </div>
+                  {hasMultilineResponse && (
                     <div className="flex justify-center border-t border-border bg-muted/50">
                       <button
                         onClick={() => setIsCodeExpanded(!isCodeExpanded)}
@@ -197,92 +152,244 @@ const ToolCallDisplay = ({ toolCall, toolResponse }: { toolCall: ToolCall; toolR
                         )}
                       </button>
                     </div>
-                  </div>
-                ) : (
-                  <div className="p-3 text-sm text-foreground font-mono">
-                    {toolResponse.content}
-                  </div>
-                )}
-              </div>
-            </CollapsibleContent>
-          )}
+                  )}
+                </div>
+              ) : (
+                <div className="p-3 text-sm text-foreground font-mono whitespace-pre-wrap break-words">
+                  {displayResponse}
+                </div>
+              )}
+            </div>
+          </CollapsibleContent>
         </Collapsible>
       </div>
     </div>
   );
 };
 
-export const ChatPanel = () => {
-  // Build a map of tool_call_id to tool responses
-  const toolResponseMap = new Map<string, Message>();
-  sampleMessages.forEach((msg) => {
-    if (msg.role === "tool" && msg.tool_call_id) {
-      toolResponseMap.set(msg.tool_call_id, msg);
+export const ChatPanel = ({
+  sessionTitle,
+  projectName,
+  messages,
+  isLoading,
+  error,
+  onRetry,
+  onSendMessage,
+  isSending,
+  isSendDisabled,
+}: ChatPanelProps) => {
+  const [reply, setReply] = useState("");
+
+  const { displayMessages, toolResponses } = useMemo(() => {
+    if (!messages || messages.length === 0) {
+      return { displayMessages: [] as DisplayMessage[], toolResponses: new Map<string, string>() };
     }
-  });
+
+    const toolResponses = new Map<string, string>();
+
+    // First pass: collect tool results
+    messages.forEach((message) => {
+      const content = message.message?.content;
+      if (Array.isArray(content)) {
+        content.forEach((item) => {
+          if (item?.type === "tool_result") {
+            toolResponses.set(item.tool_use_id, normalizeToolResult(item.content));
+          }
+        });
+      }
+    });
+
+    // Second pass: build display messages
+    const displayMessages = messages.reduce<DisplayMessage[]>((acc, message) => {
+      if (message.type !== "user" && message.type !== "assistant") {
+        return acc;
+      }
+
+      const base: DisplayMessage = {
+        id: message.uuid || message.message?.id || `${message.timestamp}-${message.type}`,
+        role: message.type,
+      };
+
+      const rawContent = message.message?.content;
+
+      if (typeof rawContent === "string") {
+        if (rawContent.trim().length > 0) {
+          base.content = rawContent;
+        }
+      } else if (Array.isArray(rawContent)) {
+        const textParts: string[] = [];
+        const toolCalls: ToolCallData[] = [];
+
+        rawContent.forEach((item) => {
+          if (!item) return;
+
+          switch (item.type) {
+            case "text":
+              if (item.text?.trim()) {
+                textParts.push(item.text);
+              }
+              break;
+            case "tool_use":
+              toolCalls.push({
+                id: item.id,
+                name: item.name,
+                input: JSON.stringify(item.input, null, 2),
+              });
+              break;
+            case "tool_result":
+              toolResponses.set(item.tool_use_id, normalizeToolResult(item.content));
+              break;
+            default:
+              if ("thinking" in item && typeof item.thinking === "string") {
+                // Hide internal thinking content by default
+                break;
+              }
+              if ("text" in item && typeof item.text === "string") {
+                textParts.push(item.text);
+              }
+          }
+        });
+
+        if (textParts.length > 0) {
+          base.content = textParts.join("\n\n");
+        }
+        if (toolCalls.length > 0) {
+          base.toolCalls = toolCalls;
+        }
+      }
+
+      if (base.content || (base.toolCalls && base.toolCalls.length > 0)) {
+        acc.push(base);
+      }
+      return acc;
+    }, []);
+
+    return { displayMessages, toolResponses };
+  }, [messages]);
+
+  const inputDisabled = !onSendMessage || isSendDisabled || isSending;
+
+  const handleReplySubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = reply.trim();
+    if (!trimmed || !onSendMessage || isSendDisabled) {
+      return;
+    }
+
+    try {
+      await onSendMessage(trimmed);
+      setReply("");
+    } catch (err) {
+      console.error("Failed to send message:", err);
+    }
+  };
+
+  const renderMessages = () => {
+    if (isLoading) {
+      return (
+        <div className="space-y-6">
+          {Array.from({ length: 5 }).map((_, index) => (
+            <div key={index} className="space-y-3">
+              <Skeleton className="h-4 w-1/3" />
+              <Skeleton className="h-20 w-full" />
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (error) {
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-4 text-center text-muted-foreground">
+          <p>加载会话记录时出错：{error}</p>
+          {onRetry && (
+            <Button variant="outline" onClick={onRetry}>
+              重试
+            </Button>
+          )}
+        </div>
+      );
+    }
+
+    if (!sessionTitle && displayMessages.length === 0) {
+      return (
+        <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
+          请选择左侧的一个会话，或发送新的需求开始协作。
+        </div>
+      );
+    }
+
+    if (displayMessages.length === 0) {
+      return (
+        <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
+          暂无聊天内容。
+        </div>
+      );
+    }
+
+    return displayMessages.map((message) => (
+      <div key={message.id} className="space-y-3">
+        {message.role === "user" && message.content && (
+          <div className="bg-muted/50 rounded-lg p-4 max-w-3xl">
+            <div className="text-sm text-foreground prose prose-sm max-w-none dark:prose-invert">
+              <ReactMarkdown>{message.content}</ReactMarkdown>
+            </div>
+          </div>
+        )}
+
+        {message.role === "assistant" && message.content && (
+          <div className="flex gap-3 max-w-3xl">
+            <div className="flex-shrink-0 w-2 h-2 rounded-full bg-primary mt-2" />
+            <p className="text-sm text-foreground pt-0.5 whitespace-pre-wrap">{message.content}</p>
+          </div>
+        )}
+
+        {message.toolCalls?.map((toolCall) => (
+          <ToolCallDisplay key={toolCall.id} toolCall={toolCall} toolResponse={toolResponses.get(toolCall.id)} />
+        ))}
+      </div>
+    ));
+  };
 
   return (
     <main className="flex-1 h-full flex flex-col bg-background">
       {/* Header */}
       <div className="p-6 border-b border-border">
-        <button className="flex items-center gap-2 text-lg font-medium text-foreground hover:text-muted-foreground transition-colors">
-          Round subscription amounts to dollar
-          <ChevronDown className="h-5 w-5" />
-        </button>
+        {sessionTitle ? (
+          <button className="flex items-center gap-2 text-lg font-medium text-foreground hover:text-muted-foreground transition-colors">
+            {sessionTitle}
+            <ChevronDown className="h-5 w-5" />
+          </button>
+        ) : (
+          <span className="text-lg font-medium text-muted-foreground">尚未选择会话</span>
+        )}
+        {projectName && <p className="mt-1 text-xs text-muted-foreground">{projectName}</p>}
       </div>
 
       {/* Chat Messages */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-6">
-        {sampleMessages.map((message, index) => {
-          // Skip tool messages as they are rendered within ToolCallDisplay
-          if (message.role === "tool") return null;
-
-          return (
-            <div key={index}>
-              {message.role === "user" && (
-                <div className="bg-muted/50 rounded-lg p-4 max-w-3xl">
-                  <div className="text-sm text-foreground prose prose-sm max-w-none dark:prose-invert">
-                    <ReactMarkdown>{message.content}</ReactMarkdown>
-                  </div>
-                </div>
-              )}
-
-              {message.role === "assistant" && message.content && (
-                <div className="flex gap-3 max-w-3xl">
-                  <div className="flex-shrink-0 w-2 h-2 rounded-full bg-primary mt-2"></div>
-                  <p className="text-sm text-foreground pt-0.5">{message.content}</p>
-                </div>
-              )}
-
-              {message.role === "assistant" &&
-                message.tool_calls?.map((toolCall) => (
-                  <ToolCallDisplay
-                    key={toolCall.id}
-                    toolCall={toolCall}
-                    toolResponse={toolResponseMap.get(toolCall.id)}
-                  />
-                ))}
-            </div>
-          );
-        })}
-      </div>
+      <div className="flex-1 overflow-y-auto p-6 space-y-6">{renderMessages()}</div>
 
       {/* Input */}
       <div className="p-6 border-t border-border">
-        <div className="relative max-w-3xl">
+        <form className="relative max-w-3xl" onSubmit={handleReplySubmit}>
           <input
             type="text"
-            placeholder="Reply to Claude..."
-            className="w-full px-4 py-3 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent transition-all pr-12"
+            placeholder={inputDisabled ? "选择会话后即可继续对话…" : "Reply to Claude..."}
+            className="w-full px-4 py-3 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent transition-all pr-12 disabled:opacity-60"
+            value={reply}
+            onChange={(event) => setReply(event.target.value)}
+            disabled={inputDisabled}
           />
           <Button
+            type="submit"
             size="icon"
             variant="ghost"
-            className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-accent hover:bg-accent/80"
+            className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-accent hover:bg-accent/80 disabled:opacity-60"
+            disabled={inputDisabled || !reply.trim()}
           >
-            <span className="text-lg">→</span>
+            {isSending ? <Loader2 className="h-4 w-4 animate-spin" /> : <span className="text-lg">→</span>}
           </Button>
-        </div>
+        </form>
       </div>
     </main>
   );
