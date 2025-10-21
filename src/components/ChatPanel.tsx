@@ -153,9 +153,9 @@ const stripSystemReminders = (text: string): string => {
 };
 const stripUserText = (text: string): string => {
   // Remove any <ide_selection>...</ide_selection> blocks (including newlines)
-  console.log("stripUserText:\n", text);
+  // console.log("stripUserText:\n", text);
   text = stripCommand(text.trim());
-  console.log("stripUserText after stripCommand:", text);
+  // console.log("stripUserText after stripCommand:", text);
   try {
     return text.replace(/<ide_selection>[\s\S]*?<\/ide_selection>/g, "");
   } catch {

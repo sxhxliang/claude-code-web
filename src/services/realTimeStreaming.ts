@@ -66,7 +66,7 @@ export class RealTimeStreamingService {
     this.abortController = new AbortController();
 
     try {
-      const url = new URL(`http://localhost:8521/sessions/${sessionId}`);
+      const url = new URL(`http://localhost:8521/claude/execution-sessions/${sessionId}`);
       if (fromLine > 0) {
         url.searchParams.set("from_line", String(fromLine));
       }

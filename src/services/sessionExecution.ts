@@ -24,6 +24,8 @@ export interface OutputEvent {
     subtype?: string;
     uuid?: string;
     session_id?: string;
+    cwd?: string;
+    tools?: string[];
     [key: string]: any;
   };
 }
@@ -91,7 +93,7 @@ export const createExecutionSession = async (
           try {
             const data = line.slice(6); // Remove "data: " prefix
             const event = JSON.parse(data) as SSEEvent;
-
+            console.log("Parsed SSE event:", event);
             // For output events, try to parse content as JSON for content_json
             if (event.type === "output") {
               try {

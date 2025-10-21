@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Sidebar, type SidebarSession } from "@/components/Sidebar";
 import { ChatPanel } from "@/components/ChatPanel";
 import { fetchWorkingDirectories } from "@/services/workingDirectories";
 import { fetchSessions, fetchSessionData } from "@/services/sessions";
+import { createExecutionSession } from "@/services/sessionExecution";
 import type { ApiSession } from "@/types/session";
 import { formatRelativeTime } from "@/utils/date";
 
@@ -49,6 +50,8 @@ const mapSessionToSidebarItem = (
 const Index = () => {
   const [selectedProjectPath, setSelectedProjectPath] = useState<string>();
   const [selectedSessionId, setSelectedSessionId] = useState<string>();
+  const [isCreatingSession, setIsCreatingSession] = useState(false);
+  const pendingSessionIdRef = useRef<string | null>(null);
 
   const {
     data: projects = [],
@@ -79,11 +82,19 @@ const Index = () => {
 
   useEffect(() => {
     if (!sessions || sessions.length === 0) {
+      pendingSessionIdRef.current = null;
       setSelectedSessionId(undefined);
       return;
     }
 
     if (selectedSessionId && sessions.some((session) => session.id === selectedSessionId)) {
+      if (pendingSessionIdRef.current === selectedSessionId) {
+        pendingSessionIdRef.current = null;
+      }
+      return;
+    }
+
+    if (pendingSessionIdRef.current) {
       return;
     }
 
@@ -128,8 +139,45 @@ const Index = () => {
   );
 
   const handleSessionSelect = useCallback((sessionId: string) => {
+    pendingSessionIdRef.current = null;
     setSelectedSessionId(sessionId);
   }, []);
+
+  const handlePromptSubmit = useCallback(
+    (prompt: string, projectPath: string) => {
+      setIsCreatingSession(true);
+
+      void createExecutionSession(
+        {
+          prompt,
+          project_path: projectPath,
+          executor: "claude",
+        },
+        (event) => {
+          console.log("Received SSE event:", event);
+          if (event.type === "output" && event.content_json.type=="system" && event.content_json.subtype==="init") {
+            pendingSessionIdRef.current = event.content_json.session_id;
+            setSelectedProjectPath(event.content_json.cwd);
+            setSelectedSessionId(event.content_json.session_id);
+            void refetchSessions();
+          } else if (event.type === "completion") {
+            void refetchSessions();
+            void refetchSessionData();
+          }
+        },
+        (error) => {
+          console.error("Execution session stream error:", error);
+        }
+      )
+        .catch((error) => {
+          console.error("Failed to create execution session:", error);
+        })
+        .finally(() => {
+          setIsCreatingSession(false);
+        });
+    },
+    [refetchSessions, refetchSessionData]
+  );
 
   const sessionsLoadError =
     sessionsError instanceof Error ? sessionsError.message : sessionsError ? String(sessionsError) : null;
@@ -157,12 +205,8 @@ const Index = () => {
           onSessionSelect={handleSessionSelect}
           isProjectLoading={isProjectsLoading}
           isSessionLoading={isSessionsLoading}
-          onSubmitPrompt={(prompt, projectPath) => {
-            console.log("New session prompt (not yet implemented):", {
-              prompt,
-              projectPath,
-            });
-          }}
+          isPromptSubmitting={isCreatingSession}
+          onSubmitPrompt={handlePromptSubmit}
         />
         {projectsError && projects.length === 0 && (
           <div className="px-6 py-3 text-xs text-destructive">
@@ -200,7 +244,7 @@ const Index = () => {
         onRetry={() => {
           void refetchSessionData();
         }}
-        isSendDisabled={!selectedSessionId}
+        isSendDisabled={!selectedSessionId || isCreatingSession}
       />
     </div>
   );

@@ -24,6 +24,7 @@ interface SidebarProps {
   selectedSessionId?: string;
   onSessionSelect: (sessionId: string) => void;
   onSubmitPrompt?: (prompt: string, projectPath: string) => void;
+  isPromptSubmitting?: boolean;
   isProjectLoading?: boolean;
   isSessionLoading?: boolean;
 }
@@ -36,6 +37,7 @@ export const Sidebar = ({
   selectedSessionId,
   onSessionSelect,
   onSubmitPrompt,
+  isPromptSubmitting,
   isProjectLoading,
   isSessionLoading,
 }: SidebarProps) => {
@@ -48,7 +50,7 @@ export const Sidebar = ({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!prompt.trim() || !selectedProjectPath) return;
+    if (!prompt.trim() || !selectedProjectPath || isPromptSubmitting) return;
     onSubmitPrompt?.(prompt.trim(), selectedProjectPath);
     setPrompt("");
   };
@@ -73,6 +75,7 @@ export const Sidebar = ({
             placeholder="Ask Claude to write code..."
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
+            disabled={isPromptSubmitting}
             className="w-full px-4 py-3 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent transition-all pr-12"
           />
           <Button
@@ -80,7 +83,7 @@ export const Sidebar = ({
             size="icon"
             variant="ghost"
             className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-accent hover:bg-accent/80 disabled:opacity-60"
-            disabled={!prompt.trim() || !selectedProjectPath}
+            disabled={!prompt.trim() || !selectedProjectPath || isPromptSubmitting}
           >
             <span className="text-lg">→</span>
           </Button>
