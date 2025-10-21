@@ -7,7 +7,7 @@ import remarkGfm from "remark-gfm";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import type { Message } from "@/types/session";
+import type { Message, TextContent } from "@/types/session";
 import { CheckCircle, Clock, Circle } from "lucide-react";
 
 export const getTodoStatusIcon = (status: string) => {
@@ -372,7 +372,7 @@ export const ChatPanel = ({
 
           switch (item.type) {
             case "text":
-              const text = stripUserText(item.text?.trim());
+              const text = stripUserText((item as TextContent).text?.trim());
               
               if (text) {
                 textParts.push(text);

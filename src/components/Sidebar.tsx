@@ -3,7 +3,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Github, Cloud, Plus } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Github, MoreVertical, Trash2 } from "lucide-react";
 import { WorkingDirectory } from "@/services/workingDirectories";
 import { formatRelativeTime } from "@/utils/date";
 
@@ -23,6 +29,7 @@ interface SidebarProps {
   sessions: SidebarSession[];
   selectedSessionId?: string;
   onSessionSelect: (sessionId: string) => void;
+  onSessionDelete?: (sessionId: string) => void;
   onSubmitPrompt?: (prompt: string, projectPath: string) => void;
   isPromptSubmitting?: boolean;
   isProjectLoading?: boolean;
@@ -36,6 +43,7 @@ export const Sidebar = ({
   sessions,
   selectedSessionId,
   onSessionSelect,
+  onSessionDelete,
   onSubmitPrompt,
   isPromptSubmitting,
   isProjectLoading,
@@ -147,42 +155,67 @@ export const Sidebar = ({
               sessions.map((session) => {
                 const isActive = session.id === selectedSessionId;
                 return (
-                  <button
+                  <div
                     key={session.id}
-                    onClick={() => onSessionSelect(session.id)}
-                    className={`w-full text-left p-3 rounded-lg transition-all group ${
+                    className={`relative rounded-lg transition-all group ${
                       isActive ? "bg-card border border-border" : "hover:bg-muted/50"
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2 mb-1">
-                      <h3 className="text-sm font-medium text-foreground flex-1 line-clamp-1 min-w-0 break-words">
-                        {session.title}
-                      </h3>
-                      {isActive && (
-                        <Plus className="h-4 w-4 text-accent opacity-0 group-hover:opacity-100 transition-opacity" />
-                      )}
-                      {session.status === "answered" && (
-                        <Badge variant="outline" className="text-xs border-info text-info">
-                          Answered
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs text-muted-foreground flex-1 line-clamp-1">
-                        {session.repository}
-                      </p>
-                      {session.status === "open" && (
-                        <Badge className="text-xs bg-success hover:bg-success text-success-foreground">
-                          Open
-                        </Badge>
-                      )}
-                      {session.createdAtLabel && (
-                        <span className="text-xs text-muted-foreground whitespace-nowrap">
-                          {session.createdAtLabel}
-                        </span>
-                      )}
-                    </div>
-                  </button>
+                    <button
+                      onClick={() => onSessionSelect(session.id)}
+                      className="w-full text-left p-3 pr-10"
+                    >
+                      <div className="flex items-start justify-between gap-2 mb-1">
+                        <h3 className="text-sm font-medium text-foreground flex-1 line-clamp-1 min-w-0 break-words">
+                          {session.title}
+                        </h3>
+                        {session.status === "answered" && (
+                          <Badge variant="outline" className="text-xs border-info text-info">
+                            Answered
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs text-muted-foreground flex-1 line-clamp-1">
+                          {session.repository}
+                        </p>
+                        {session.status === "open" && (
+                          <Badge className="text-xs bg-success hover:bg-success text-success-foreground">
+                            Open
+                          </Badge>
+                        )}
+                        {session.createdAtLabel && (
+                          <span className="text-xs text-muted-foreground whitespace-nowrap">
+                            {session.createdAtLabel}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <MoreVertical className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          className="text-destructive focus:text-destructive cursor-pointer"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSessionDelete?.(session.id);
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4 mr-2" />
+                          删除会话
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                 );
               })
             )}

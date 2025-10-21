@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Sidebar, type SidebarSession } from "@/components/Sidebar";
 import { ChatPanel } from "@/components/ChatPanel";
 import { fetchWorkingDirectories } from "@/services/workingDirectories";
-import { fetchSessions, fetchSessionData } from "@/services/sessions";
+import { fetchSessions, fetchSessionData, deleteSession } from "@/services/sessions";
 import { StreamingService } from "@/services/streaming";
 import type { ApiSession } from "@/types/session";
 import { formatRelativeTime } from "@/utils/date";
@@ -143,6 +143,26 @@ const Index = () => {
     setSelectedSessionId(sessionId);
   }, []);
 
+  const handleSessionDelete = useCallback(
+    async (sessionId: string) => {
+      try {
+        await deleteSession(sessionId);
+
+        // If the deleted session was selected, clear selection
+        if (selectedSessionId === sessionId) {
+          setSelectedSessionId(undefined);
+        }
+
+        // Refetch sessions to update the list
+        await refetchSessions();
+      } catch (error) {
+        console.error("Failed to delete session:", error);
+        // You could add a toast notification here
+      }
+    },
+    [selectedSessionId, refetchSessions]
+  );
+
   const handlePromptSubmit = useCallback(
     (prompt: string, projectPath: string) => {
       setIsCreatingSession(true);
@@ -212,6 +232,7 @@ const Index = () => {
           sessions={sidebarSessionsWithError}
           selectedSessionId={selectedSessionId}
           onSessionSelect={handleSessionSelect}
+          onSessionDelete={handleSessionDelete}
           isProjectLoading={isProjectsLoading}
           isSessionLoading={isSessionsLoading}
           isPromptSubmitting={isCreatingSession}
