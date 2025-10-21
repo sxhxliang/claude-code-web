@@ -8,11 +8,32 @@ import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { Message } from "@/types/session";
+import { CheckCircle, Clock, Circle } from "lucide-react";
+
+export const getTodoStatusIcon = (status: string) => {
+  switch (status) {
+    case 'completed':
+      return <CheckCircle size={16} className="text-green-500 flex-shrink-0" />;
+    case 'in_progress':
+      return <Clock size={16} className="text-blue-500 flex-shrink-0" />;
+    case 'pending':
+    default:
+      return <Circle size={16} className="text-muted-foreground flex-shrink-0" />;
+  }
+};
+
+// Session detail types for message content
+export interface Todo {
+  content: string;
+  status: "completed" | "in_progress" | "pending";
+  activeForm?: string;
+}
 
 interface ToolCallData {
   id: string;
   name: string;
   input: Record<string, unknown> | string;
+  todos?: string;
 }
 
 interface DisplayMessage {
@@ -135,6 +156,40 @@ const stripIdeSelection = (text: string): string => {
   }
 };
 
+const ToolCallDisplayTodoWrite = (toolCall: ToolCallData) => {
+  // const [isExpanded, setIsExpanded] = useState(false);
+  // const [isCodeExpanded, setIsCodeExpanded] = useState(false);
+  const name = (toolCall.name || "");
+  // Normalize input to object when possible
+  let input: unknown = toolCall.input;
+  if (typeof input === "string") {
+    try {
+      input = JSON.parse(input);
+    } catch {
+      // keep as string if not JSON
+    }
+  }
+
+  const inputObj = (input && typeof input === "object") ? (input as Record<string, unknown>) : undefined;
+  // console.log("ToolCallDisplayTodoWrite todos:", inputObj.todos);
+ 
+  return name === "TodoWrite" ? (
+    <div className="mt-2 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+      {(inputObj.todos as Todo[]).map((todo, idx: number) => (
+        <div key={idx} className="flex items-start gap-1.5 md:gap-2 p-1.5 md:p-2 rounded bg-muted/30">
+          {getTodoStatusIcon(todo.status)}
+          <div className="flex-1 min-w-0">
+            <div className="text-[11px] md:text-xs font-medium text-foreground break-words">{todo.content}</div>
+            {todo.activeForm && todo.activeForm !== todo.content && (
+              <div className="text-[11px] md:text-xs text-muted-foreground mt-0.5">执行中: {todo.activeForm}</div>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  ) : null;
+}
+
 const ToolCallDisplay = ({ toolCall, toolResponse }: { toolCall: ToolCallData; toolResponse?: string }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isCodeExpanded, setIsCodeExpanded] = useState(false);
@@ -167,15 +222,19 @@ const ToolCallDisplay = ({ toolCall, toolResponse }: { toolCall: ToolCallData; t
           <CollapsibleTrigger asChild>
             <button className="flex items-center gap-2 text-sm hover:text-muted-foreground transition-colors group">
               <span className="font-medium text-foreground">{toolCall.name}</span>
-              <span className="text-muted-foreground font-mono text-xs truncate max-w-[200px]">
-                ({getToolInputPreview(toolCall)})
+              <span className="text-muted-foreground font-mono text-xs truncate w-full">
+                {toolCall.name !== "TodoWrite" ? (
+                  getToolInputPreview(toolCall)
+                ) : null}
               </span>
               <ChevronDown className={`h-4 w-4 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
             </button>
           </CollapsibleTrigger>
-
+          {toolCall.name === "TodoWrite" ? (
+            ToolCallDisplayTodoWrite(toolCall)
+          ) : null}
           <CollapsibleContent className="mt-3">
-            <div className="bg-muted/30 rounded-lg border border-border overflow-hidden">
+            <div className="bg-muted/30 rounded-lg border border-border overflow-hidden max-w-5xl">
               {hasMultilineResponse ? (
                 <div>
                   <div className="relative">
@@ -292,7 +351,6 @@ export const ChatPanel = ({
               if (text) {
                 textParts.push(text);
               }
-              console.log(text);
               break;
             case "tool_use":
               toolCalls.push({
@@ -396,7 +454,7 @@ export const ChatPanel = ({
       <div key={message.id} className="space-y-3">
         {message.role === "user" && message.content && (
           <div className="bg-muted/50 rounded-lg p-4 max-w-3xl">
-            <div className="text-sm text-foreground prose prose-sm max-w-none dark:prose-invert">
+            <div className="text-sm text-foreground prose prose-sm max-w-none dark:prose-invert max-w-5xl">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
             </div>
           </div>
@@ -405,7 +463,7 @@ export const ChatPanel = ({
         {message.role === "assistant" && message.content && (
           <div className="flex gap-3 max-w-3xl">
             <div className="flex-shrink-0 w-2 h-2 rounded-full bg-primary mt-2" />
-            <div className="text-sm text-foreground pt-0.5 prose prose-sm max-w-none dark:prose-invert">
+            <div className="text-sm text-foreground pt-0.5 prose prose-sm max-w-none dark:prose-invert max-w-5xl">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
             </div>
           </div>
