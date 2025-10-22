@@ -23,7 +23,7 @@ interface SidebarProps {
   sessions: SidebarSession[];
   selectedSessionId?: string;
   onSessionSelect: (sessionId: string) => void;
-  onSubmitPrompt?: (prompt: string, projectPath: string) => void;
+  onSubmitPrompt?: (prompt: string, projectPath: string, sessionId: string) => void;
   isProjectLoading?: boolean;
   isSessionLoading?: boolean;
 }
@@ -49,7 +49,7 @@ export const Sidebar = ({
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!prompt.trim() || !selectedProjectPath) return;
-    onSubmitPrompt?.(prompt.trim(), selectedProjectPath);
+    onSubmitPrompt?.(prompt.trim(), selectedProjectPath, null);
     setPrompt("");
   };
 

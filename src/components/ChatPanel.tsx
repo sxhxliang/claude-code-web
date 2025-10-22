@@ -45,7 +45,9 @@ interface DisplayMessage {
 
 interface ChatPanelProps {
   sessionTitle?: string;
+  sessionId?: string;
   projectName?: string;
+  projectPath?: string;
   messages?: Message[];
   isLoading?: boolean;
   isStreaming?: boolean;
@@ -54,6 +56,7 @@ interface ChatPanelProps {
   onSendMessage?: (message: string) => Promise<void> | void;
   isSending?: boolean;
   isSendDisabled?: boolean;
+  onSubmitPrompt?: (prompt: string, projectPath: string, sessionId: string,) => void;
 }
 
 const normalizeToolResult = (content: unknown): string => {
@@ -317,7 +320,9 @@ const ToolCallDisplay = ({ toolCall, toolResponse }: { toolCall: ToolCallData; t
 
 export const ChatPanel = ({
   sessionTitle,
+  sessionId,
   projectName,
+  projectPath,
   messages,
   isLoading,
   isStreaming,
@@ -326,6 +331,7 @@ export const ChatPanel = ({
   onSendMessage,
   isSending,
   isSendDisabled,
+  onSubmitPrompt,
 }: ChatPanelProps) => {
   const [reply, setReply] = useState("");
 
@@ -418,21 +424,27 @@ export const ChatPanel = ({
     return { displayMessages, toolResponses };
   }, [messages]);
 
-  const inputDisabled = !onSendMessage || isSendDisabled || isSending;
+  const inputDisabled = isStreaming || isSending;
 
-  const handleReplySubmit = async (event: FormEvent<HTMLFormElement>) => {
+  // const handleReplySubmit = async (event: FormEvent<HTMLFormElement>) => {
+  //   event.preventDefault();
+  //   const trimmed = reply.trim();
+  //   if (!trimmed || !onSendMessage || isSendDisabled) {
+  //     return;
+  //   }
+
+  //   try {
+  //     await onSendMessage(trimmed);
+  //     setReply("");
+  //   } catch (err) {
+  //     console.error("Failed to send message:", err);
+  //   }
+  // };
+
+  const handleReplySubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const trimmed = reply.trim();
-    if (!trimmed || !onSendMessage || isSendDisabled) {
-      return;
-    }
-
-    try {
-      await onSendMessage(trimmed);
-      setReply("");
-    } catch (err) {
-      console.error("Failed to send message:", err);
-    }
+    if (!reply.trim() || !projectPath) return;
+    onSubmitPrompt?.(reply.trim(), projectPath, sessionId);
   };
 
   const renderMessages = () => {
@@ -473,7 +485,11 @@ export const ChatPanel = ({
     if (displayMessages.length === 0) {
       return (
         <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
-          暂无聊天内容。
+          {isStreaming ? (
+            <p> 正在生成回复...</p>
+          ) : (
+            <p> 暂无聊天内容。</p>
+          )}
         </div>
       );
     }

@@ -159,7 +159,7 @@ const Index = () => {
   }, []);
 
   const handleSubmitPrompt = useCallback(
-    (prompt: string, projectPath: string) => {
+    (prompt: string, projectPath: string, sessionId?: string) => {
       if (!prompt.trim() || !projectPath) return;
 
       setIsCreatingSession(true);
@@ -265,12 +265,14 @@ const Index = () => {
       <ChatPanel
         sessionTitle={displaySessionTitle}
         projectName={selectedProject?.shortname}
+        projectPath={selectedProjectPath}
         messages={displayMessages}
         isLoading={isSessionDataLoading || (isCreatingSession && streamedMessages.length === 0)}
         error={sessionDetailError}
         onRetry={() => {
           void refetchSessionData();
         }}
+        onSubmitPrompt={handleSubmitPrompt}
         isSendDisabled={!selectedSessionId && !isCreatingSession}
         isStreaming={isStreaming}
       />

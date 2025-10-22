@@ -351,7 +351,7 @@ Bun.serve({
     }
 
     // POST /sessions - Create new execution session (SSE)
-    if (path === "/sessions/" && req.method === "POST") {
+    if (path === "/sessions" && req.method === "POST") {
       const body = (await req.json()) as CreateSessionRequest;
       const newSessionId = crypto.randomUUID();
 
