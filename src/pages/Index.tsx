@@ -4,7 +4,9 @@ import { Sidebar, type SidebarSession } from "@/components/Sidebar";
 import { ChatPanel } from "@/components/ChatPanel";
 import { fetchWorkingDirectories } from "@/services/workingDirectories";
 import { fetchSessions, fetchSessionData } from "@/services/sessions";
-import type { ApiSession } from "@/types/session";
+import { getExecutorFromModel } from "@/services/realTimeStreaming";
+import { useStreamingControls } from "@/hooks/taskDetail/useStreamingControls";
+import type { ApiSession, Message } from "@/types/session";
 import { formatRelativeTime } from "@/utils/date";
 
 const selectRepositoryName = (session: ApiSession): string => {
@@ -49,6 +51,15 @@ const mapSessionToSidebarItem = (
 const Index = () => {
   const [selectedProjectPath, setSelectedProjectPath] = useState<string>();
   const [selectedSessionId, setSelectedSessionId] = useState<string>();
+  const [isCreatingSession, setIsCreatingSession] = useState(false);
+
+  // Streaming controls for creating new sessions
+  const {
+    isStreaming,
+    streamedMessages,
+    createdSessionId,
+    handleCreateAndStream,
+  } = useStreamingControls();
 
   const {
     data: projects = [],
@@ -89,6 +100,17 @@ const Index = () => {
 
     setSelectedSessionId(sessions[0].id);
   }, [sessions, selectedSessionId]);
+
+  // Handle session creation completion
+  useEffect(() => {
+    if (createdSessionId && !isStreaming) {
+      // Session creation complete, refetch sessions and auto-select
+      void refetchSessions().then(() => {
+        setSelectedSessionId(createdSessionId);
+        setIsCreatingSession(false);
+      });
+    }
+  }, [createdSessionId, isStreaming, refetchSessions]);
 
   const {
     data: sessionData,
@@ -131,6 +153,34 @@ const Index = () => {
     setSelectedSessionId(sessionId);
   }, []);
 
+  const handleSubmitPrompt = useCallback(
+    (prompt: string, projectPath: string) => {
+      if (!prompt.trim() || !projectPath) return;
+
+      setIsCreatingSession(true);
+      setSelectedSessionId(undefined); // Clear selection to show streaming panel
+
+      // Get executor (default to "claude")
+      const executor = getExecutorFromModel("claude");
+
+      handleCreateAndStream(
+        {
+          prompt: prompt.trim(),
+          project_path: projectPath,
+          executor,
+        },
+        () => {
+          console.log("Session created successfully");
+        },
+        (error) => {
+          console.error("Failed to create session:", error);
+          setIsCreatingSession(false);
+        }
+      );
+    },
+    [handleCreateAndStream]
+  );
+
   const sessionsLoadError =
     sessionsError instanceof Error ? sessionsError.message : sessionsError ? String(sessionsError) : null;
 
@@ -145,6 +195,27 @@ const Index = () => {
   const sidebarSessionsWithError =
     sessionsLoadError && sessions.length === 0 ? [] : sidebarSessions;
 
+  // Merge session data messages with streaming messages
+  const displayMessages: Message[] = useMemo(() => {
+    if (isCreatingSession && isStreaming) {
+      return streamedMessages;
+    }
+    return sessionData?.messages || [];
+  }, [isCreatingSession, isStreaming, streamedMessages, sessionData?.messages]);
+
+  // Determine session title
+  const displaySessionTitle = useMemo(() => {
+    if (isCreatingSession && streamedMessages.length > 0) {
+      // Try to extract first user message as title
+      const firstUserMsg = streamedMessages.find((msg) => msg.role === "user");
+      if (firstUserMsg && typeof firstUserMsg.content === "string") {
+        return firstUserMsg.content.slice(0, 100);
+      }
+      return "Creating new session...";
+    }
+    return selectedSession?.first_message || undefined;
+  }, [isCreatingSession, streamedMessages, selectedSession]);
+
   return (
     <div className="flex h-screen bg-background overflow-hidden">
       <div className="w-[400px] flex-shrink-0">
@@ -157,12 +228,7 @@ const Index = () => {
           onSessionSelect={handleSessionSelect}
           isProjectLoading={isProjectsLoading}
           isSessionLoading={isSessionsLoading}
-          onSubmitPrompt={(prompt, projectPath) => {
-            console.log("New session prompt (not yet implemented):", {
-              prompt,
-              projectPath,
-            });
-          }}
+          onSubmitPrompt={handleSubmitPrompt}
         />
         {projectsError && projects.length === 0 && (
           <div className="px-6 py-3 text-xs text-destructive">
@@ -192,15 +258,16 @@ const Index = () => {
         )}
       </div>
       <ChatPanel
-        sessionTitle={selectedSession?.first_message || undefined}
+        sessionTitle={displaySessionTitle}
         projectName={selectedProject?.shortname}
-        messages={sessionData?.messages}
-        isLoading={isSessionDataLoading}
+        messages={displayMessages}
+        isLoading={isSessionDataLoading || (isCreatingSession && streamedMessages.length === 0)}
         error={sessionDetailError}
         onRetry={() => {
           void refetchSessionData();
         }}
-        isSendDisabled={!selectedSessionId}
+        isSendDisabled={!selectedSessionId && !isCreatingSession}
+        isStreaming={isStreaming}
       />
     </div>
   );

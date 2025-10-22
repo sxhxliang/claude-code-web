@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from "react";
 import { Message } from "@/types/session";
 import { StreamingSessionService } from "@/services/streamingSession";
-import { RealTimeStreamingService } from "@/services/realTimeStreaming";
+import { RealTimeStreamingService, CreateSessionRequest } from "@/services/realTimeStreaming";
 
 export const useStreamingControls = (backendSessionId?: string) => {
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamedMessages, setStreamedMessages] = useState<Message[]>([]);
+  const [createdSessionId, setCreatedSessionId] = useState<string | null>(null);
   const streamingServiceRef = useRef<StreamingSessionService | null>(null);
   const realTimeServiceRef = useRef<RealTimeStreamingService | null>(null);
 
@@ -81,12 +82,46 @@ export const useStreamingControls = (backendSessionId?: string) => {
     return streamingServiceRef.current?.getTotalMessages() || streamedMessages.length;
   };
 
+  const handleCreateAndStream = (
+    request: CreateSessionRequest,
+    onComplete?: () => void,
+    onError?: (error: Error) => void
+  ) => {
+    setStreamedMessages([]);
+    setIsStreaming(true);
+    setCreatedSessionId(null);
+
+    if (realTimeServiceRef.current) {
+      realTimeServiceRef.current.createAndStream(
+        request,
+        (message: Message) => {
+          setStreamedMessages((prev) => [...prev, message]);
+        },
+        () => {
+          setIsStreaming(false);
+          // Get the session ID from the service
+          const sessionId = realTimeServiceRef.current?.getSessionId();
+          if (sessionId) {
+            setCreatedSessionId(sessionId);
+          }
+          onComplete?.();
+        },
+        (error: Error) => {
+          setIsStreaming(false);
+          onError?.(error);
+        }
+      );
+    }
+  };
+
   return {
     isStreaming,
     streamedMessages,
+    createdSessionId,
     handleStartStreaming,
     handleStopStreaming,
     handleResetStreaming,
+    handleCreateAndStream,
     getTotalMessages,
   };
 };

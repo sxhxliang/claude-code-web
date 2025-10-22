@@ -30,8 +30,7 @@ The application expects a Claude Code backend API server running on `http://loca
 1. **Sessions Service** (`src/services/sessions.ts`): Manages session CRUD operations, transforms API responses to internal Task format, includes fallback to mock data
 2. **Streaming Services**:
    - `src/services/streamingSession.ts` - Mock streaming for development
-   - `src/services/sessionExecution.ts` - Real-time SSE execution streaming from backend
-   - `src/services/realTimeStreaming.ts` - Additional streaming utilities
+   - `src/services/realTimeStreaming.ts` - Real-time SSE streaming for both POST /sessions (create) and GET /sessions/{id} (connect)
 3. **Type Definitions** (`src/types/session.ts`): Core types for messages, sessions, tool calls, and API responses
 
 ### Component Structure
@@ -91,11 +90,30 @@ When adding new features, follow existing patterns for type safety while being a
 - Use `formatRelativeTime` from `src/utils/date.ts` for date formatting
 
 ### Streaming Implementation
-For real-time streaming:
-1. Use `createExecutionSession` from `src/services/sessionExecution.ts`
-2. Handle SSE events: SessionInfoEvent, OutputEvent, CompletionEvent
-3. Parse `content_json` field in OutputEvent for structured data
-4. Check for Claude UUID in system init events
+For real-time streaming, use `RealTimeStreamingService` from `src/services/realTimeStreaming.ts`:
+
+**Create new session (POST):**
+```typescript
+const service = new RealTimeStreamingService();
+await service.createAndStream(
+  { prompt, project_path, executor, model },
+  onMessage,
+  onComplete,
+  onError
+);
+```
+
+**Connect to existing session (GET):**
+```typescript
+const service = new RealTimeStreamingService();
+await service.start(sessionId, onMessage, onComplete, onError, fromLine);
+```
+
+**Key features:**
+- Handle SSE events: SessionInfoEvent, OutputEvent, CompletionEvent
+- Both POST and GET responses are automatically converted to Message format via `convertOutputToMessage`
+- Parse `content_json` field in OutputEvent for structured data
+- Check for Claude UUID using `extractClaudeUUID(event)` helper function
 
 ### Message Processing
 Tool calls and responses are linked via `tool_call_id`. When rendering messages:
