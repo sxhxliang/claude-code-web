@@ -524,14 +524,12 @@ export const ChatPanel = ({
           <div className="w-full">
             <button className="flex items-center gap-2 text-base md:text-lg font-medium text-foreground hover:text-muted-foreground transition-colors w-full">
               <span className="truncate flex-1 min-w-0 text-left">{sessionTitle}</span>
-              <ChevronDown className="h-4 w-4 md:h-5 md:w-5 flex-shrink-0" />
+              {isStreaming ? (
+                <Loader2 className="h-4 w-4 md:h-5 md:w-5 animate-spin text-accent flex-shrink-0" />
+              ) : (
+                <ChevronDown className="h-4 w-4 md:h-5 md:w-5 flex-shrink-0" />
+              )}
             </button>
-            {isStreaming && (
-              <div className="flex items-center gap-2 mt-2">
-                <Loader2 className="h-3 w-3 animate-spin text-accent" />
-                <span className="text-xs text-accent">Streaming...</span>
-              </div>
-            )}
           </div>
         ) : (
           <span className="text-base md:text-lg font-medium text-muted-foreground">尚未选择会话</span>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sidebar, type SidebarSession } from "@/components/Sidebar";
 import { ChatPanel } from "@/components/ChatPanel";
 import { fetchWorkingDirectories } from "@/services/workingDirectories";
@@ -49,9 +49,11 @@ const mapSessionToSidebarItem = (
 };
 
 const Index = () => {
+  const queryClient = useQueryClient();
   const [selectedProjectPath, setSelectedProjectPath] = useState<string>();
   const [selectedSessionId, setSelectedSessionId] = useState<string>();
   const [isCreatingSession, setIsCreatingSession] = useState(false);
+  const [creatingSessionPrompt, setCreatingSessionPrompt] = useState<string>("");
 
   // Streaming controls for creating new sessions
   const {
@@ -103,14 +105,17 @@ const Index = () => {
 
   // Handle session creation completion
   useEffect(() => {
-    if (createdSessionId && !isStreaming) {
-      // Session creation complete, refetch sessions and auto-select
-      void refetchSessions().then(() => {
+    if (createdSessionId && !isStreaming && isCreatingSession) {
+      console.log("Session creation completed, invalidating sessions cache...", createdSessionId);
+      // Session creation complete, invalidate cache and refetch
+      queryClient.invalidateQueries({ queryKey: ["sessions", selectedProjectPath] }).then(() => {
+        console.log("Sessions cache invalidated, selecting new session");
         setSelectedSessionId(createdSessionId);
         setIsCreatingSession(false);
+        setCreatingSessionPrompt("");
       });
     }
-  }, [createdSessionId, isStreaming, refetchSessions]);
+  }, [createdSessionId, isStreaming, isCreatingSession, queryClient, selectedProjectPath]);
 
   const {
     data: sessionData,
@@ -158,6 +163,7 @@ const Index = () => {
       if (!prompt.trim() || !projectPath) return;
 
       setIsCreatingSession(true);
+      setCreatingSessionPrompt(prompt.trim());
       setSelectedSessionId(undefined); // Clear selection to show streaming panel
 
       // Get executor (default to "claude")
@@ -175,6 +181,7 @@ const Index = () => {
         (error) => {
           console.error("Failed to create session:", error);
           setIsCreatingSession(false);
+          setCreatingSessionPrompt("");
         }
       );
     },
@@ -205,16 +212,14 @@ const Index = () => {
 
   // Determine session title
   const displaySessionTitle = useMemo(() => {
-    if (isCreatingSession && streamedMessages.length > 0) {
-      // Try to extract first user message as title
-      const firstUserMsg = streamedMessages.find((msg) => msg.role === "user");
-      if (firstUserMsg && typeof firstUserMsg.content === "string") {
-        return firstUserMsg.content.slice(0, 100);
-      }
-      return "Creating new session...";
+    if (isCreatingSession && creatingSessionPrompt) {
+      // Use the original prompt as title during creation
+      return creatingSessionPrompt.length > 100
+        ? creatingSessionPrompt.slice(0, 100) + "..."
+        : creatingSessionPrompt;
     }
     return selectedSession?.first_message || undefined;
-  }, [isCreatingSession, streamedMessages, selectedSession]);
+  }, [isCreatingSession, creatingSessionPrompt, selectedSession]);
 
   return (
     <div className="flex h-screen bg-background overflow-hidden">
