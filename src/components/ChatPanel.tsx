@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, useEffect, useRef, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
@@ -334,6 +334,14 @@ export const ChatPanel = ({
   onSubmitPrompt,
 }: ChatPanelProps) => {
   const [reply, setReply] = useState("");
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to bottom when streaming or messages change
+  useEffect(() => {
+    if (isStreaming || (messages && messages.length > 0)) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages, isStreaming]);
 
   const { displayMessages, toolResponses } = useMemo(() => {
     if (!messages || messages.length === 0) {
@@ -556,6 +564,8 @@ export const ChatPanel = ({
       {/* Chat Messages */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4 md:space-y-6 min-h-0">
         {renderMessages()}
+        {/* Scroll anchor for auto-scroll */}
+        <div ref={messagesEndRef} />
       </div>
 
       {/* Input */}

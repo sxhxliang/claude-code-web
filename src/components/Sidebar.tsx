@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Github, Cloud, Plus } from "lucide-react";
+import { Github, Cloud, Plus, Loader2 } from "lucide-react";
 import { WorkingDirectory } from "@/services/workingDirectories";
 import { formatRelativeTime } from "@/utils/date";
 
@@ -14,6 +14,8 @@ export interface SidebarSession {
   status: "active" | "answered" | "open";
   createdAtLabel?: string;
   messageCount?: number;
+  isStreaming?: boolean;
+  streamingMessageCount?: number;
 }
 
 interface SidebarProps {
@@ -149,17 +151,27 @@ export const Sidebar = ({
                     onClick={() => onSessionSelect(session.id)}
                     className={`w-full text-left p-3 rounded-lg transition-all group ${
                       isActive ? "bg-card border border-border" : "hover:bg-muted/50"
-                    }`}
+                    } ${session.isStreaming ? "border-accent/50" : ""}`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-1">
-                      <h3 className="text-sm font-medium text-foreground flex-1 line-clamp-1 min-w-0 break-words">
-                        {session.title}
-                      </h3>
-                      {isActive && (
-                        <Plus className="h-4 w-4 text-accent opacity-0 group-hover:opacity-100 transition-opacity" />
+                      <div className="flex items-center gap-2 flex-1 min-w-0">
+                        {session.isStreaming && (
+                          <Loader2 className="h-3 w-3 text-accent animate-spin flex-shrink-0" />
+                        )}
+                        <h3 className="text-sm font-medium text-foreground flex-1 line-clamp-1 break-words">
+                          {session.title}
+                        </h3>
+                      </div>
+                      {isActive && !session.isStreaming && (
+                        <Plus className="h-4 w-4 text-accent opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
                       )}
-                      {session.status === "answered" && (
-                        <Badge variant="outline" className="text-xs border-info text-info">
+                      {session.isStreaming && (
+                        <Badge variant="outline" className="text-xs border-accent text-accent flex-shrink-0">
+                          Streaming
+                        </Badge>
+                      )}
+                      {!session.isStreaming && session.status === "answered" && (
+                        <Badge variant="outline" className="text-xs border-info text-info flex-shrink-0">
                           Answered
                         </Badge>
                       )}
@@ -168,12 +180,17 @@ export const Sidebar = ({
                       <p className="text-xs text-muted-foreground flex-1 line-clamp-1">
                         {session.repository}
                       </p>
-                      {session.status === "open" && (
+                      {session.isStreaming && session.streamingMessageCount > 0 && (
+                        <span className="text-xs text-accent whitespace-nowrap">
+                          {session.streamingMessageCount} msgs
+                        </span>
+                      )}
+                      {!session.isStreaming && session.status === "open" && (
                         <Badge className="text-xs bg-success hover:bg-success text-success-foreground">
                           Open
                         </Badge>
                       )}
-                      {session.createdAtLabel && (
+                      {!session.isStreaming && session.createdAtLabel && (
                         <span className="text-xs text-muted-foreground whitespace-nowrap">
                           {session.createdAtLabel}
                         </span>

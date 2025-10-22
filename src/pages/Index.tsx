@@ -6,6 +6,9 @@ import { fetchWorkingDirectories } from "@/services/workingDirectories";
 import { fetchSessions, fetchSessionData } from "@/services/sessions";
 import { getExecutorFromModel } from "@/services/realTimeStreaming";
 import { useStreamingControls } from "@/hooks/taskDetail/useStreamingControls";
+import { useStreaming } from "@/contexts/StreamingContext";
+import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import type { ApiSession, Message } from "@/types/session";
 import { formatRelativeTime } from "@/utils/date";
 
@@ -19,7 +22,9 @@ const selectRepositoryName = (session: ApiSession): string => {
 
 const mapSessionToSidebarItem = (
   session: ApiSession,
-  isActive: boolean
+  isActive: boolean,
+  isStreaming: boolean,
+  streamingMessageCount: number
 ): SidebarSession => {
   let status: SidebarSession["status"] = "open";
 
@@ -45,11 +50,15 @@ const mapSessionToSidebarItem = (
     status,
     createdAtLabel,
     messageCount: session.message_count,
+    isStreaming,
+    streamingMessageCount,
   };
 };
 
 const Index = () => {
   const queryClient = useQueryClient();
+  const streaming = useStreaming();
+  const { toast } = useToast();
   const [selectedProjectPath, setSelectedProjectPath] = useState<string>();
   const [selectedSessionId, setSelectedSessionId] = useState<string>();
   const [isCreatingSession, setIsCreatingSession] = useState(false);
@@ -107,15 +116,42 @@ const Index = () => {
   useEffect(() => {
     if (createdSessionId && !isStreaming && isCreatingSession) {
       console.log("Session creation completed, invalidating sessions cache...", createdSessionId);
-      // Session creation complete, invalidate cache and refetch
+
+      // Check if user is viewing another session
+      const isViewingOtherSession = selectedSessionId && selectedSessionId !== createdSessionId;
+
+      // Invalidate cache and refetch
       queryClient.invalidateQueries({ queryKey: ["sessions", selectedProjectPath] }).then(() => {
-        console.log("Sessions cache invalidated, selecting new session");
-        setSelectedSessionId(createdSessionId);
+        console.log("Sessions cache invalidated");
+
+        // If user is viewing another session, show toast notification
+        if (isViewingOtherSession) {
+          const sessionTitle = creatingSessionPrompt.length > 50
+            ? creatingSessionPrompt.slice(0, 50) + "..."
+            : creatingSessionPrompt;
+
+          toast({
+            title: "Session completed",
+            description: `"${sessionTitle}" has finished streaming`,
+            action: (
+              <ToastAction
+                altText="View session"
+                onClick={() => setSelectedSessionId(createdSessionId)}
+              >
+                View
+              </ToastAction>
+            ),
+          });
+        } else {
+          // Auto-select the new session
+          setSelectedSessionId(createdSessionId);
+        }
+
         setIsCreatingSession(false);
         setCreatingSessionPrompt("");
       });
     }
-  }, [createdSessionId, isStreaming, isCreatingSession, queryClient, selectedProjectPath]);
+  }, [createdSessionId, isStreaming, isCreatingSession, queryClient, selectedProjectPath, selectedSessionId, creatingSessionPrompt, toast]);
 
   const {
     data: sessionData,
@@ -131,9 +167,14 @@ const Index = () => {
   const sidebarSessions: SidebarSession[] = useMemo(
     () =>
       sessions.map((session) =>
-        mapSessionToSidebarItem(session, session.id === selectedSessionId)
+        mapSessionToSidebarItem(
+          session,
+          session.id === selectedSessionId,
+          streaming.isSessionStreaming(session.id),
+          streaming.getStreamingMessageCount(session.id)
+        )
       ),
-    [sessions, selectedSessionId]
+    [sessions, selectedSessionId, streaming]
   );
 
   const selectedProject = useMemo(
@@ -204,11 +245,22 @@ const Index = () => {
 
   // Merge session data messages with streaming messages
   const displayMessages: Message[] = useMemo(() => {
+    // If creating a new session and streaming, show streamed messages
     if (isCreatingSession && isStreaming) {
       return streamedMessages;
     }
+
+    // Check if the selected session is currently streaming
+    if (selectedSessionId) {
+      const streamingMsgs = streaming.getStreamingMessages(selectedSessionId);
+      if (streamingMsgs && streamingMsgs.length > 0) {
+        return streamingMsgs;
+      }
+    }
+
+    // Default to session data messages
     return sessionData?.messages || [];
-  }, [isCreatingSession, isStreaming, streamedMessages, sessionData?.messages]);
+  }, [isCreatingSession, isStreaming, streamedMessages, selectedSessionId, streaming, sessionData?.messages]);
 
   // Determine session title
   const displaySessionTitle = useMemo(() => {

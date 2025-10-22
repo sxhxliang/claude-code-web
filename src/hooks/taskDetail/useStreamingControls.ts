@@ -1,117 +1,70 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useCallback } from "react";
 import { Message } from "@/types/session";
-import { StreamingSessionService } from "@/services/streamingSession";
-import { RealTimeStreamingService, CreateSessionRequest } from "@/services/realTimeStreaming";
+import { CreateSessionRequest } from "@/services/realTimeStreaming";
+import { useStreaming } from "@/contexts/StreamingContext";
 
-export const useStreamingControls = (backendSessionId?: string) => {
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [streamedMessages, setStreamedMessages] = useState<Message[]>([]);
+/**
+ * Hook for managing streaming controls using the global StreamingContext
+ * Provides compatibility with legacy code while using the new context-based approach
+ */
+export const useStreamingControls = (sessionId?: string) => {
+  const streaming = useStreaming();
   const [createdSessionId, setCreatedSessionId] = useState<string | null>(null);
-  const streamingServiceRef = useRef<StreamingSessionService | null>(null);
-  const realTimeServiceRef = useRef<RealTimeStreamingService | null>(null);
 
-  // Initialize streaming services
-  useEffect(() => {
-    streamingServiceRef.current = new StreamingSessionService();
-    realTimeServiceRef.current = new RealTimeStreamingService();
-    return () => {
-      streamingServiceRef.current?.stop();
-      realTimeServiceRef.current?.stop();
-    };
-  }, []);
-
-  const handleStartStreaming = (
-    onComplete?: () => void,
-    onError?: (error: Error) => void,
-    interval: number = 800
-  ) => {
-    setStreamedMessages([]);
-    setIsStreaming(true);
-
-    // Use real-time service if backendSessionId is provided
-    if (backendSessionId && realTimeServiceRef.current) {
-      realTimeServiceRef.current.start(
-        backendSessionId,
-        (message: Message) => {
-          setStreamedMessages((prev) => [...prev, message]);
-        },
-        () => {
-          setIsStreaming(false);
-          onComplete?.();
-        },
-        (error: Error) => {
-          setIsStreaming(false);
-          onError?.(error);
-        },
-        0 // Start from beginning
-      );
-    } else if (streamingServiceRef.current) {
-      // Fall back to mock service
-      streamingServiceRef.current.start(
-        (message: Message) => {
-          setStreamedMessages((prev) => [...prev, message]);
-        },
-        () => {
-          setIsStreaming(false);
-          onComplete?.();
-        },
-        (error: Error) => {
-          setIsStreaming(false);
-          onError?.(error);
-        },
-        interval
-      );
-    }
-  };
-
-  const handleStopStreaming = (onStop?: () => void) => {
-    streamingServiceRef.current?.stop();
-    realTimeServiceRef.current?.stop();
-    setIsStreaming(false);
-    onStop?.();
-  };
-
-  const handleResetStreaming = () => {
-    streamingServiceRef.current?.reset();
-    realTimeServiceRef.current?.reset();
-    setStreamedMessages([]);
-    setIsStreaming(false);
-  };
-
-  const getTotalMessages = () => {
-    return streamingServiceRef.current?.getTotalMessages() || streamedMessages.length;
-  };
-
-  const handleCreateAndStream = (
+  const handleCreateAndStream = useCallback((
     request: CreateSessionRequest,
     onComplete?: () => void,
     onError?: (error: Error) => void
   ) => {
-    setStreamedMessages([]);
-    setIsStreaming(true);
     setCreatedSessionId(null);
 
-    if (realTimeServiceRef.current) {
-      realTimeServiceRef.current.createAndStream(
-        request,
-        (message: Message) => {
-          setStreamedMessages((prev) => [...prev, message]);
-        },
-        () => {
-          setIsStreaming(false);
-          // Get the session ID from the service
-          const sessionId = realTimeServiceRef.current?.getSessionId();
-          if (sessionId) {
-            setCreatedSessionId(sessionId);
-          }
-          onComplete?.();
-        },
-        (error: Error) => {
-          setIsStreaming(false);
-          onError?.(error);
-        }
-      );
+    streaming.startCreateAndStream(
+      request,
+      (realSessionId: string) => {
+        setCreatedSessionId(realSessionId);
+        onComplete?.();
+      },
+      onError
+    );
+  }, [streaming]);
+
+  const handleStartStreaming = useCallback((
+    onComplete?: () => void,
+    onError?: (error: Error) => void,
+    fromLine: number = 0
+  ) => {
+    if (!sessionId) {
+      console.warn("handleStartStreaming called without sessionId");
+      return;
     }
+
+    streaming.startConnectStream(
+      sessionId,
+      onComplete,
+      onError,
+      fromLine
+    );
+  }, [streaming, sessionId]);
+
+  const handleStopStreaming = useCallback((onStop?: () => void) => {
+    if (sessionId) {
+      streaming.stopStreaming(sessionId);
+    }
+    onStop?.();
+  }, [streaming, sessionId]);
+
+  const handleResetStreaming = useCallback(() => {
+    if (sessionId) {
+      streaming.clearSession(sessionId);
+    }
+    setCreatedSessionId(null);
+  }, [streaming, sessionId]);
+
+  // Computed values from context
+  const isStreaming = sessionId ? streaming.isSessionStreaming(sessionId) : false;
+  const streamedMessages = sessionId ? streaming.getStreamingMessages(sessionId) : [];
+  const getTotalMessages = () => {
+    return sessionId ? streaming.getStreamingMessageCount(sessionId) : 0;
   };
 
   return {
