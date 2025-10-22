@@ -11,6 +11,7 @@ import {
 import { MockStreamingStrategy } from "./strategies/MockStreamingStrategy";
 import { SessionStreamingStrategy } from "./strategies/SessionStreamingStrategy";
 import { ExecutionStreamingStrategy } from "./strategies/ExecutionStreamingStrategy";
+import { ContinuationStreamingStrategy } from "./strategies/ContinuationStreamingStrategy";
 
 export class StreamingService {
   private strategy: StreamingStrategy | null = null;
@@ -67,6 +68,14 @@ export class StreamingService {
         return new SessionStreamingStrategy(config, callbacks);
       case "execution":
         return new ExecutionStreamingStrategy(config, callbacks);
+      case "continuation":
+        return new ContinuationStreamingStrategy(
+          {
+            session_id: config.sessionId,
+            prompt: config.prompt,
+          },
+          callbacks
+        );
     }
   }
 }

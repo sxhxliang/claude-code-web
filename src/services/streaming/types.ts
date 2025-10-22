@@ -105,10 +105,17 @@ export interface ExecutionStreamingConfig {
   request: CreateSessionRequest;
 }
 
+export interface ContinuationStreamingConfig {
+  mode: "continuation";
+  sessionId: string;
+  prompt: string;
+}
+
 export type StreamingConfig =
   | MockStreamingConfig
   | SessionStreamingConfig
-  | ExecutionStreamingConfig;
+  | ExecutionStreamingConfig
+  | ContinuationStreamingConfig;
 
 // ============================================================================
 // Streaming Callbacks Configuration
