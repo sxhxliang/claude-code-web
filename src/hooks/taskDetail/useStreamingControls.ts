@@ -13,6 +13,7 @@ export const useStreamingControls = (sessionId?: string) => {
 
   const handleCreateAndStream = useCallback((
     request: CreateSessionRequest,
+    onTempIdCreated?: (tempId: string) => void,
     onComplete?: () => void,
     onError?: (error: Error) => void
   ) => {
@@ -20,6 +21,7 @@ export const useStreamingControls = (sessionId?: string) => {
 
     streaming.startCreateAndStream(
       request,
+      onTempIdCreated,
       (realSessionId: string) => {
         setCreatedSessionId(realSessionId);
         onComplete?.();

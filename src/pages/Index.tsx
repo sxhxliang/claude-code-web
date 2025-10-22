@@ -63,6 +63,7 @@ const Index = () => {
   const [selectedSessionId, setSelectedSessionId] = useState<string>();
   const [isCreatingSession, setIsCreatingSession] = useState(false);
   const [creatingSessionPrompt, setCreatingSessionPrompt] = useState<string>("");
+  const [tempStreamingId, setTempStreamingId] = useState<string | null>(null);
 
   // Streaming controls for creating new sessions
   const {
@@ -147,8 +148,10 @@ const Index = () => {
           setSelectedSessionId(createdSessionId);
         }
 
+        // Clean up state
         setIsCreatingSession(false);
         setCreatingSessionPrompt("");
+        setTempStreamingId(null);
       });
     }
   }, [createdSessionId, isStreaming, isCreatingSession, queryClient, selectedProjectPath, selectedSessionId, creatingSessionPrompt, toast]);
@@ -165,16 +168,34 @@ const Index = () => {
   });
 
   const sidebarSessions: SidebarSession[] = useMemo(
-    () =>
-      sessions.map((session) =>
+    () => {
+      const mappedSessions = sessions.map((session) =>
         mapSessionToSidebarItem(
           session,
           session.id === selectedSessionId,
           streaming.isSessionStreaming(session.id),
           streaming.getStreamingMessageCount(session.id)
         )
-      ),
-    [sessions, selectedSessionId, streaming]
+      );
+
+      // Add temporary session if creating
+      if (isCreatingSession && tempStreamingId) {
+        const tempSession: SidebarSession = {
+          id: tempStreamingId,
+          title: creatingSessionPrompt || "Creating new session...",
+          repository: selectedProject?.shortname || "Unknown project",
+          status: "active",
+          messageCount: 0,
+          isStreaming: true,
+          streamingMessageCount: streaming.getStreamingMessageCount(tempStreamingId),
+        };
+        // Add temp session at the beginning
+        return [tempSession, ...mappedSessions];
+      }
+
+      return mappedSessions;
+    },
+    [sessions, selectedSessionId, streaming, isCreatingSession, tempStreamingId, creatingSessionPrompt, selectedProject]
   );
 
   const selectedProject = useMemo(
@@ -216,13 +237,21 @@ const Index = () => {
           project_path: projectPath,
           executor,
         },
+        (tempId: string) => {
+          // Save tempId immediately when it's created
+          console.log("Temp streaming ID created:", tempId);
+          setTempStreamingId(tempId);
+        },
         () => {
           console.log("Session created successfully");
+          // Clear temp ID when session is complete
+          setTempStreamingId(null);
         },
         (error) => {
           console.error("Failed to create session:", error);
           setIsCreatingSession(false);
           setCreatingSessionPrompt("");
+          setTempStreamingId(null);
         }
       );
     },
@@ -245,9 +274,14 @@ const Index = () => {
 
   // Merge session data messages with streaming messages
   const displayMessages: Message[] = useMemo(() => {
-    // If creating a new session and streaming, show streamed messages
-    if (isCreatingSession && isStreaming) {
-      return streamedMessages;
+    // If creating a new session and have tempId, show streaming messages from context
+    if (isCreatingSession && tempStreamingId) {
+      const tempMsgs = streaming.getStreamingMessages(tempStreamingId);
+      if (tempMsgs.length > 0) {
+        return tempMsgs;
+      }
+      // Return empty array if no messages yet (show loading state)
+      return [];
     }
 
     // Check if the selected session is currently streaming
@@ -260,7 +294,7 @@ const Index = () => {
 
     // Default to session data messages
     return sessionData?.messages || [];
-  }, [isCreatingSession, isStreaming, streamedMessages, selectedSessionId, streaming, sessionData?.messages]);
+  }, [isCreatingSession, tempStreamingId, streaming, selectedSessionId, sessionData?.messages]);
 
   // Determine session title
   const displaySessionTitle = useMemo(() => {
@@ -272,6 +306,17 @@ const Index = () => {
     }
     return selectedSession?.first_message || undefined;
   }, [isCreatingSession, creatingSessionPrompt, selectedSession]);
+
+  // Check if current view is streaming
+  const isCurrentlyStreaming = useMemo(() => {
+    if (isCreatingSession && tempStreamingId) {
+      return streaming.isSessionStreaming(tempStreamingId);
+    }
+    if (selectedSessionId) {
+      return streaming.isSessionStreaming(selectedSessionId);
+    }
+    return false;
+  }, [isCreatingSession, tempStreamingId, selectedSessionId, streaming]);
 
   return (
     <div className="flex h-screen bg-background overflow-hidden">
@@ -319,14 +364,14 @@ const Index = () => {
         projectName={selectedProject?.shortname}
         projectPath={selectedProjectPath}
         messages={displayMessages}
-        isLoading={isSessionDataLoading || (isCreatingSession && streamedMessages.length === 0)}
+        isLoading={isSessionDataLoading || (isCreatingSession && displayMessages.length === 0)}
         error={sessionDetailError}
         onRetry={() => {
           void refetchSessionData();
         }}
         onSubmitPrompt={handleSubmitPrompt}
         isSendDisabled={!selectedSessionId && !isCreatingSession}
-        isStreaming={isStreaming}
+        isStreaming={isCurrentlyStreaming}
       />
     </div>
   );

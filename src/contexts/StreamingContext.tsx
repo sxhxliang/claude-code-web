@@ -28,6 +28,7 @@ interface StreamingContextValue {
   // Start streaming for a new session (POST /sessions)
   startCreateAndStream: (
     request: CreateSessionRequest,
+    onTempIdCreated?: (tempId: string) => void,
     onComplete?: (sessionId: string) => void,
     onError?: (error: Error) => void
   ) => void;
@@ -109,11 +110,15 @@ export const StreamingProvider: React.FC<StreamingProviderProps> = ({ children }
 
   const startCreateAndStream = useCallback((
     request: CreateSessionRequest,
+    onTempIdCreated?: (tempId: string) => void,
     onComplete?: (sessionId: string) => void,
     onError?: (error: Error) => void
   ) => {
     // Create a temporary ID for the streaming session (will be replaced with real ID)
     const tempId = `temp-${Date.now()}`;
+
+    // Immediately notify caller of tempId
+    onTempIdCreated?.(tempId);
 
     const service = new RealTimeStreamingService();
     servicesRef.current.set(tempId, service);
